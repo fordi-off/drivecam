@@ -23,6 +23,7 @@ button:disabled{opacity:.35}
 .note{border-left:1px solid var(--line);padding:2px 0 2px 16px;margin-top:22px;max-width:520px}
 #cam.on{position:fixed;inset:0;max-width:none;padding:0;background:#000;z-index:2}
 #view{width:100%;height:100%;object-fit:contain}
+#hud{position:absolute;inset:0;width:100%;height:100%;border-radius:0;pointer-events:none}
 #bar{position:absolute;right:calc(18px + env(safe-area-inset-right));top:0;bottom:0;display:flex;align-items:center}
 #rec{width:66px;height:66px;border-radius:50%;border:1.5px solid #fff;padding:0;position:relative}
 #rec::after{content:"";position:absolute;inset:6px;border-radius:50%;background:#ff3b30;transition:.2s}
@@ -58,6 +59,7 @@ canvas{display:block;width:100%;border-radius:3px}
 
 <section id="cam">
   <video id="view" playsinline muted autoplay></video>
+  <canvas id="hud"></canvas>
   <div id="status">Waiting for GPS…</div>
   <div id="turn">Turn your phone sideways ↻</div>
   <div id="bar"><button id="rec" aria-label="Record"></button></div>
@@ -150,7 +152,22 @@ function tick(){
   const fresh=now.fix&&performance.now()-now.fix<4000;
   const t=recOn?(performance.now()-t0)/1000:0;
   if(recOn)log.push({t,v:fresh?now.v:0,lat:now.lat,lon:now.lon,along:now.along,side:now.side});
+  drawLive(t,fresh,recOn);
   $('status').textContent=(recOn?'● '+clock(t)+'  ·  ':'')+(fresh?'GPS ±'+Math.round(now.acc)+' m':'Waiting for GPS…');
+}
+/* shown on screen only: the saved camera file stays clean */
+let live={v:0,d:0,at:0,trail:[]};
+function drawLive(t,fresh,recOn){
+  const c=$('hud'),r=devicePixelRatio||1,W=Math.round(c.clientWidth*r),H=Math.round(c.clientHeight*r);
+  if(c.width!==W||c.height!==H){c.width=W;c.height=H}
+  const x=c.getContext('2d');x.clearRect(0,0,W,H);
+  const n=performance.now(),dt=live.at?(n-live.at)/1000:0;live.at=n;
+  live.v+=((fresh?now.v:0)-live.v)*Math.min(1,dt/.5);
+  if(recOn)live.d+=live.v*dt;else live.d=0;
+  live.trail.push({along:now.along,side:now.side});if(live.trail.length>15)live.trail.shift();
+  const p={s:live.v,d:live.d,t,along:now.along,side:now.side,i:live.trail.length-1};
+  // map and max speed are left out here to keep the screen quick to read
+  paint(x,W,H,p,live.trail,{speed:opts.speed,g:opts.g,trip:opts.trip},Math.min(W/960,H/540),84);
 }
 const pickType=()=>['video/mp4;codecs=avc1,mp4a','video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))||'';
 async function startRec(){
@@ -237,7 +254,10 @@ function draw(){
   if(!video||!run)return;
   const c=$('out'),x=c.getContext('2d'),W=c.width,H=c.height;
   x.drawImage(video,0,0,W,H);
-  const p=at(video.currentTime),u=Math.min(W/1280,H/720);
+  paint(x,W,H,at(video.currentTime),run.log,opts,Math.min(W/1280,H/720),44);
+}
+/* one overlay for both the live camera screen and the finished video */
+function paint(x,W,H,p,log,opts,u,top){
   x.save();x.scale(u,u);
   const w=W/u,h=H/u;let right=w-44;
   if(opts.speed||opts.g)shade(x,w,h,520,w,h);
@@ -258,13 +278,13 @@ function draw(){
     for(const[r,al]of[[35,.22],[70,.6]]){x.strokeStyle=`rgba(255,255,255,${al})`;x.beginPath();x.arc(cx,cy,r,0,7);x.stroke()}
     for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]])line(x,[[cx+dx*62,cy+dy*62],[cx+dx*78,cy+dy*78]],'#fff',1.5);
     const cl=v=>Math.max(-.5,Math.min(.5,v)),dot=q=>[cx-cl(q.side)*k,cy+cl(q.along)*k];
-    const trail=[];for(let n=14;n>=0;n--){const q=run.log[p.i-n];if(q)trail.push(dot(q))}
+    const trail=[];for(let n=14;n>=0;n--){const q=log[p.i-n];if(q)trail.push(dot(q))}
     if(trail.length>1)line(x,trail,'rgba(200,255,61,.45)',2);
     dotAt(x,...dot(p),6,ACC);
     text(x,Math.hypot(p.along,p.side).toFixed(2)+' G',cx,h-9,15,'#fff','center',600,2);
   }
   if(opts.map){
-    const pts=run.log.filter(q=>q.lat!=null);
+    const pts=log.filter(q=>q.lat!=null);
     if(pts.length>1){
       const k=Math.cos(pts[0].lat*RAD),xs=pts.map(q=>q.lon*k),ys=pts.map(q=>q.lat);
       const min=a=>a.reduce((m,v)=>Math.min(m,v)),mx=a=>a.reduce((m,v)=>Math.max(m,v));
@@ -276,14 +296,14 @@ function draw(){
       if(done.length){line(x,done.map(P),'#fff',2.5);dotAt(x,...P(done.at(-1)),6,ACC)}
     }
   }
-  let y=44;
+  let y=top;
   const stat=(label,value,unit)=>{
     text(x,label,44,y+10,12,'rgba(255,255,255,.65)','left',600,3);
     text(x,value,44,y+48,38,'#fff','left',200);
     const wide=x.measureText(value).width;text(x,unit,52+wide,y+48,14,'rgba(255,255,255,.7)','left',600,2);
     y+=72};
   if(opts.trip){stat('DISTANCE',(p.d/1000).toFixed(2),'KM');stat('TIME',clock(p.t),'')}
-  if(opts.max){let m=0;for(let i=0;i<=p.i&&i<run.log.length;i++)m=Math.max(m,run.log[i].s);stat('MAX',String(Math.round(m*3.6)),'KM/H')}
+  if(opts.max){let m=0;for(let i=0;i<=p.i&&i<log.length;i++)m=Math.max(m,log[i].s);stat('MAX',String(Math.round(m*3.6)),'KM/H')}
   x.restore();
 }
 function loop(){if(video&&!video.paused&&!video.ended){draw();requestAnimationFrame(loop)}}
