@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b0d12">
+<title>DriveCam</title>
+<style>
+:root{--bg:#0b0d12;--card:#161a22;--text:#eef1f6;--dim:#8d96a7;--blue:#4cb0ff;--red:#ff4d55}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+body{background:var(--bg);color:var(--text);font:16px/1.45 -apple-system,system-ui,sans-serif;min-height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+section{display:none;max-width:900px;margin:auto;padding:20px}
+section.on{display:block}
+h1{font-size:30px;margin:6px 0}
+p{color:var(--dim)}
+button{font:inherit;font-weight:600;border:0;border-radius:14px;padding:14px 22px;background:var(--card);color:var(--text);cursor:pointer}
+button.main{background:var(--blue);color:#04121f}
+button:disabled{opacity:.4}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.note{background:var(--card);border-radius:14px;padding:14px 16px;margin-top:16px}
+#cam.on{position:fixed;inset:0;max-width:none;padding:0;background:#000;z-index:2}
+#view{width:100%;height:100%;object-fit:contain}
+#bar{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:center;align-items:center;padding:14px}
+#rec{width:70px;height:70px;border-radius:50%;background:var(--red);border:5px solid #fff;padding:0}
+#rec.live{border-radius:18px;animation:p 1.4s infinite}
+@keyframes p{50%{opacity:.6}}
+#status{position:absolute;left:12px;top:10px;font-size:13px;background:#000a;padding:5px 10px;border-radius:8px}
+#turn{display:none;position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);background:#000c;padding:14px 18px;border-radius:12px;text-align:center;white-space:nowrap}
+@media(orientation:portrait){#turn{display:block}}
+canvas{display:block;width:100%;border-radius:14px}
+#out{background:#000;margin:12px auto 0;width:auto;max-width:100%;max-height:78dvh}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:14px}
+.stats div{background:var(--card);border-radius:14px;padding:12px 14px}
+.stats b{display:block;font-size:24px}
+.stats span{color:var(--dim);font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.chips label{background:var(--card);border-radius:30px;padding:9px 16px;cursor:pointer;border:2px solid transparent;user-select:none}
+.chips label:has(:checked){border-color:var(--blue)}
+.chips input{display:none}
+h2{font-size:17px;margin:22px 0 8px}
+</style>
+</head>
+<body>
+
+<section id="home" class="on">
+  <h1>DriveCam</h1>
+  <p>Record your drive with speed, G-forces and route on the video. Everything stays on your phone.</p>
+  <div class="note">Put the phone in a mount, turn it sideways with the camera facing the road, and press record <b>before</b> you set off. Don't touch it while driving.</div>
+  <div class="row">
+    <button class="main" id="start">Open camera</button>
+    <button id="last" hidden>Last recording</button>
+  </div>
+  <p id="err" class="row"></p>
+</section>
+
+<section id="cam">
+  <video id="view" playsinline muted autoplay></video>
+  <div id="status">Waiting for GPS…</div>
+  <div id="turn">Turn your phone sideways ↻</div>
+  <div id="bar"><button id="rec" aria-label="Record"></button></div>
+</section>
+
+<section id="review">
+  <canvas id="out" width="1280" height="720"></canvas>
+  <div class="row">
+    <button id="play">▶ Play</button>
+    <button class="main" id="export">Export video</button>
+    <button id="back">New recording</button>
+  </div>
+  <p id="msg"></p>
+  <h2>Show on video</h2>
+  <div class="chips" id="chips"></div>
+  <h2>Statistics</h2>
+  <div class="stats" id="stats"></div>
+  <h2>Speed</h2>
+  <canvas id="graph" width="900" height="220"></canvas>
+</section>
+
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const show=id=>document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===id));
+const ITEMS={speed:'Speed',g:'G-circle',map:'Route map',trip:'Distance & time',max:'Max speed'};
+const opts={speed:true,g:true,map:true,trip:true,max:false};
+try{Object.assign(opts,JSON.parse(localStorage.getItem('dc-opts')))}catch(e){}
+
+/* ---------- storage: one recording, saved in pieces while filming ---------- */
+const dbp=new Promise((ok,no)=>{const r=indexedDB.open('drivecam',1);
+  r.onupgradeneeded=()=>{r.result.createObjectStore('chunks',{autoIncrement:true});r.result.createObjectStore('meta')};
+  r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+async function tx(store,mode,fn){const db=await dbp;return new Promise((ok,no)=>{const t=db.transaction(store,mode);const q=fn(t.objectStore(store));
+  t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>no(t.error)})}
+
+/* ---------- sensors ---------- */
+let stream,recorder,watch,t0=0,log=[],wake,timer;
+const now={v:0,lat:null,lon:null,along:0,side:0,fix:0,acc:null};
+const RAD=Math.PI/180;
+function metres(a,b){const x=(b.lon-a.lon)*RAD*Math.cos((a.lat+b.lat)/2*RAD),y=(b.lat-a.lat)*RAD;return Math.hypot(x,y)*6371000}
+let prevFix;
+function onGps(p){
+  const c=p.coords,f={lat:c.latitude,lon:c.longitude,t:p.timestamp};
+  let v=c.speed;
+  if(v==null||v<0){v=prevFix&&f.t>prevFix.t?metres(prevFix,f)/((f.t-prevFix.t)/1000):0}
+  prevFix=f;
+  Object.assign(now,{v:c.accuracy<50?v:now.v,lat:f.lat,lon:f.lon,fix:performance.now(),acc:c.accuracy});
+}
+const iOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+/* Works in any mount angle as long as the rear camera faces forwards */
+function onMotion(e){
+  const a=e.acceleration,ag=e.accelerationIncludingGravity;
+  if(!a||a.x==null||!ag)return;
+  const s=iOS?-1:1;
+  const lin=[a.x*s,a.y*s,a.z*s];
+  let up=[(ag.x-a.x)*s,(ag.y-a.y)*s,(ag.z-a.z)*s];
+  const n=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l)};
+  const dot=(p,q)=>p[0]*q[0]+p[1]*q[1]+p[2]*q[2];
+  up=n(up);
+  const fwd=n([up[0]*up[2],up[1]*up[2],-1+up[2]*up[2]]); // camera direction, flattened
+  const right=[fwd[1]*up[2]-fwd[2]*up[1],fwd[2]*up[0]-fwd[0]*up[2],fwd[0]*up[1]-fwd[1]*up[0]];
+  now.along+=(dot(lin,fwd)/9.81-now.along)*.12;
+  now.side+=(dot(lin,right)/9.81-now.side)*.12;
+}
+
+/* ---------- camera ---------- */
+async function openCamera(){
+  $('err').textContent='';
+  try{
+    // iPhone only allows this request straight from a tap
+    if(window.DeviceMotionEvent&&DeviceMotionEvent.requestPermission)await DeviceMotionEvent.requestPermission().catch(()=>{});
+    const video={facingMode:'environment',width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}};
+    stream=await navigator.mediaDevices.getUserMedia({video,audio:true});
+    $('view').srcObject=stream;
+    watch=navigator.geolocation.watchPosition(onGps,e=>$('status').textContent='GPS: '+e.message,{enableHighAccuracy:true,maximumAge:0});
+    addEventListener('devicemotion',onMotion);
+    show('cam');
+    timer=setInterval(tick,100);
+    keepAwake();
+  }catch(e){$('err').textContent='Could not open the camera: '+e.message+'. Use https and allow camera, microphone and location.'}
+}
+async function keepAwake(){try{wake=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible'){if(stream)keepAwake()}
+  else if(recorder&&recorder.state==='recording')stopRec();
+});
+function tick(){
+  const recOn=recorder&&recorder.state==='recording';
+  const fresh=now.fix&&performance.now()-now.fix<4000;
+  const t=recOn?(performance.now()-t0)/1000:0;
+  if(recOn)log.push({t,v:fresh?now.v:0,lat:now.lat,lon:now.lon,along:now.along,side:now.side});
+  $('status').textContent=(recOn?'● '+clock(t)+'  ·  ':'')+(fresh?'GPS ±'+Math.round(now.acc)+' m':'Waiting for GPS…');
+}
+const pickType=()=>['video/mp4;codecs=avc1,mp4a','video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))||'';
+async function startRec(){
+  await tx('chunks','readwrite',s=>s.clear());await tx('meta','readwrite',s=>s.clear());
+  log=[];
+  const type=pickType();
+  recorder=new MediaRecorder(stream,{mimeType:type||undefined,videoBitsPerSecond:6e6});
+  recorder.ondataavailable=e=>{if(e.data.size){tx('chunks','readwrite',s=>s.add(e.data)).catch(()=>$('status').textContent='Storage full');
+    tx('meta','readwrite',s=>s.put({log,type:recorder.mimeType},'run'))}};
+  recorder.onstart=()=>t0=performance.now();
+  t0=performance.now();
+  recorder.onstop=async()=>{
+    await tx('meta','readwrite',s=>s.put({log,type:recorder.mimeType},'run'));
+    closeCamera();openReview();
+  };
+  recorder.start(2000);
+  $('rec').classList.add('live');
+}
+function stopRec(){$('rec').classList.remove('live');recorder.stop()}
+function closeCamera(){
+  stream&&stream.getTracks().forEach(t=>t.stop());stream=null;
+  navigator.geolocation.clearWatch(watch);removeEventListener('devicemotion',onMotion);
+  clearInterval(timer);wake&&wake.release().catch(()=>{});
+}
+
+/* ---------- review ---------- */
+let video,run,stats,exporting=false;
+const clock=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+function prepare(raw){
+  // smooth the once-a-second GPS speed and add distance
+  const L=raw.map(p=>({...p}));
+  let v=L.length?L[0].v:0,d=0;
+  L.forEach((p,i)=>{const dt=i?p.t-L[i-1].t:0;v+=(p.v-v)*Math.min(1,dt/.5);p.s=v;d+=v*dt;p.d=d});
+  return L;
+}
+function at(t){
+  const L=run.log;if(!L.length)return{t,s:0,d:0,along:0,side:0,i:0};
+  let lo=0,hi=L.length-1;
+  while(lo<hi){const m=(lo+hi+1)>>1;L[m].t<=t?lo=m:hi=m-1}
+  return{...L[lo],i:lo};
+}
+async function openReview(){
+  const meta=await tx('meta','readonly',s=>s.get('run'));
+  const chunks=await tx('chunks','readonly',s=>s.getAll());
+  if(!meta||!chunks.length){show('home');$('err').textContent='No recording found.';return}
+  const blob=new Blob(chunks,{type:meta.type});
+  run={log:prepare(meta.log),type:meta.type};
+  if(video){video.pause();URL.revokeObjectURL(video.src)}
+  video=document.createElement('video');video.playsInline=true;video.preload='auto';video.src=URL.createObjectURL(blob);
+  video.onloadeddata=()=>{const c=$('out');c.width=video.videoWidth||1280;c.height=video.videoHeight||720;video.currentTime=.05};
+  video.onseeked=()=>draw();
+  video.onended=()=>$('play').textContent='▶ Play';
+  const L=run.log,end=L.at(-1)||{t:0,d:0};
+  const max=Math.max(0,...L.map(p=>p.s))*3.6;
+  const g=Math.max(0,...L.map(p=>Math.hypot(p.along,p.side)));
+  stats=[['Top speed',Math.round(max),'km/h'],['Average',Math.round(end.t?end.d/end.t*3.6:0),'km/h'],
+    ['Distance',(end.d/1000).toFixed(2),'km'],['Duration',clock(end.t),''],['Max force',g.toFixed(2),'g']];
+  $('stats').innerHTML=stats.map(([n,v,u])=>`<div><b>${v} <small>${u}</small></b><span>${n}</span></div>`).join('');
+  show('review');graph();draw();
+}
+function graph(){
+  const c=$('graph'),x=c.getContext('2d'),L=run.log,W=c.width,H=c.height;
+  x.fillStyle='#161a22';x.fillRect(0,0,W,H);
+  if(L.length<2)return;
+  const top=Math.max(20,...L.map(p=>p.s*3.6))*1.15,T=L.at(-1).t;
+  const X=t=>45+(W-60)*t/T,Y=v=>H-25-(H-45)*v/top;
+  x.font='14px system-ui';x.fillStyle='#8d96a7';x.strokeStyle='#2a303c';
+  for(const f of[0,.5,1]){const v=Math.round(top*f/10)*10;x.fillText(v,10,Y(v)+5);x.beginPath();x.moveTo(45,Y(v));x.lineTo(W-15,Y(v));x.stroke()}
+  x.beginPath();L.forEach((p,i)=>x[i?'lineTo':'moveTo'](X(p.t),Y(p.s*3.6)));
+  x.strokeStyle='#4cb0ff';x.lineWidth=3;x.stroke();
+}
+
+/* ---------- overlay ---------- */
+function panel(x,a,b,w,h,r){x.fillStyle='rgba(8,10,14,.62)';x.beginPath();x.roundRect?x.roundRect(a,b,w,h,r):x.rect(a,b,w,h);x.fill()}
+function disc(x,a,b,r,fill){x.fillStyle=fill;x.beginPath();x.arc(a,b,r,0,7);x.fill()}
+function text(x,s,a,b,size,color,align='center'){x.font=`700 ${size}px -apple-system,system-ui,sans-serif`;x.fillStyle=color;x.textAlign=align;x.textBaseline='middle';x.fillText(s,a,b)}
+function draw(){
+  if(!video||!run)return;
+  const c=$('out'),x=c.getContext('2d'),W=c.width,H=c.height;
+  x.drawImage(video,0,0,W,H);
+  const p=at(video.currentTime),u=Math.min(W/1280,H/720);
+  x.save();x.scale(u,u);
+  const w=W/u,h=H/u;let right=w-24;
+  if(opts.speed){
+    const cx=right-105,cy=h-129,kmh=p.s*3.6;
+    disc(x,cx,cy,105,'rgba(8,10,14,.68)');
+    x.lineWidth=11;x.lineCap='round';
+    const arc=(f,col)=>{x.strokeStyle=col;x.beginPath();x.arc(cx,cy,92,.75*Math.PI,(.75+1.5*f)*Math.PI);x.stroke()};
+    arc(1,'#3a404c');arc(Math.max(.001,Math.min(kmh/200,1)),'#4cb0ff');
+    text(x,Math.round(kmh),cx,cy-6,68,'#fff');text(x,'km/h',cx,cy+42,19,'#b9c0cc');
+    right-=228;
+  }
+  if(opts.g){
+    const cx=right-90,cy=h-114,k=140; // 0.5 g = 70 px
+    disc(x,cx,cy,90,'rgba(8,10,14,.68)');
+    x.strokeStyle='#5a606c';x.lineWidth=2;
+    for(const r of[35,70]){x.beginPath();x.arc(cx,cy,r,0,7);x.stroke()}
+    x.beginPath();x.moveTo(cx-70,cy);x.lineTo(cx+70,cy);x.moveTo(cx,cy-70);x.lineTo(cx,cy+70);x.stroke();
+    const cl=v=>Math.max(-.5,Math.min(.5,v));
+    const dot=q=>[cx-cl(q.side)*k,cy+cl(q.along)*k]; // shows the force you feel
+    for(let n=10;n>0;n--){const q=run.log[p.i-n];if(q){const[a,b]=dot(q);disc(x,a,b,4,`rgba(76,176,255,${1-n/11})`)}}
+    const[a,b]=dot(p);disc(x,a,b,9,'#4cb0ff');
+    text(x,Math.hypot(p.along,p.side).toFixed(2)+' g',cx,cy+79,15,'#fff');
+  }
+  if(opts.map){
+    const pts=run.log.filter(q=>q.lat!=null);
+    if(pts.length>1){
+      const k=Math.cos(pts[0].lat*RAD),xs=pts.map(q=>q.lon*k),ys=pts.map(q=>q.lat);
+      const min=a=>a.reduce((m,v)=>Math.min(m,v)),mx=a=>a.reduce((m,v)=>Math.max(m,v));
+      const x0=min(xs),x1=mx(xs),y0=min(ys),y1=mx(ys),bw=260,bh=170,bx=w-bw-24,by=24;
+      const sc=Math.min((bw-30)/(x1-x0||1e-6),(bh-30)/(y1-y0||1e-6),2e5);
+      const P=q=>[bx+bw/2+(q.lon*k-(x0+x1)/2)*sc,by+bh/2-(q.lat-(y0+y1)/2)*sc];
+      panel(x,bx,by,bw,bh,18);
+      const line=(a,col)=>{x.strokeStyle=col;x.lineWidth=5;x.lineJoin='round';x.beginPath();a.forEach((q,i)=>x[i?'lineTo':'moveTo'](...P(q)));x.stroke()};
+      line(pts,'#4a505c');
+      const done=pts.filter(q=>q.t<=p.t);
+      if(done.length){line(done,'#4cb0ff');disc(x,...P(done.at(-1)),8,'#fff')}
+    }
+  }
+  let y=24;
+  if(opts.trip){panel(x,24,y,250,62,16);text(x,(p.d/1000).toFixed(2)+' km',42,y+32,26,'#fff','left');text(x,clock(p.t),256,y+32,22,'#b9c0cc','right');y+=72}
+  if(opts.max){
+    let m=0;for(let i=0;i<=p.i&&i<run.log.length;i++)m=Math.max(m,run.log[i].s);
+    panel(x,24,y,250,62,16);text(x,'MAX',42,y+32,18,'#b9c0cc','left');text(x,Math.round(m*3.6)+' km/h',256,y+32,26,'#fff','right');
+  }
+  x.restore();
+}
+function loop(){if(video&&!video.paused&&!video.ended){draw();requestAnimationFrame(loop)}}
+
+/* ---------- play and export ---------- */
+let actx,node,dest,src;
+function audio(v){ // route sound through WebAudio so it can be recorded
+  actx=actx||new(window.AudioContext||window.webkitAudioContext)();
+  actx.resume();
+  if(src!==v){src=v;node=actx.createMediaElementSource(v);dest=actx.createMediaStreamDestination();node.connect(dest);node.connect(actx.destination)}
+}
+$('play').onclick=()=>{
+  if(video.paused){video.play().then(loop);$('play').textContent='❚❚ Pause'}
+  else{video.pause();$('play').textContent='▶ Play'}
+};
+let out;
+$('export').onclick=async()=>{
+  if(out){ // second tap: share or save (needs its own tap on iPhone)
+    if(navigator.canShare&&navigator.canShare({files:[out]})){try{await navigator.share({files:[out]})}catch(e){}}
+    else{const a=document.createElement('a');a.href=URL.createObjectURL(out);a.download=out.name;a.click()}
+    return;
+  }
+  exporting=true;lock(true);
+  try{
+    audio(video);
+    video.pause();video.currentTime=0;
+    await video.play();
+    const s=$('out').captureStream(30);
+    dest.stream.getAudioTracks().forEach(t=>s.addTrack(t));
+    const type=pickType(),parts=[];
+    const r=new MediaRecorder(s,{mimeType:type||undefined,videoBitsPerSecond:8e6});
+    r.ondataavailable=e=>e.data.size&&parts.push(e.data);
+    const done=new Promise(ok=>r.onstop=ok);
+    r.start(1000);
+    const total=run.log.at(-1)?.t||0;
+    await new Promise(ok=>{const step=()=>{draw();$('msg').textContent='Exporting… '+(total?Math.min(99,Math.round(video.currentTime/total*100)):0)+'%  Keep this screen open.';
+      video.ended?ok():requestAnimationFrame(step)};step()});
+    r.stop();await done;
+    const ext=r.mimeType.includes('mp4')?'mp4':'webm';
+    out=new File(parts,'drive-'+new Date().toISOString().slice(0,10)+'.'+ext,{type:r.mimeType});
+    $('msg').textContent='Ready.';$('export').textContent='Save video';
+  }catch(e){$('msg').textContent='Export failed: '+e.message}
+  exporting=false;lock(false);
+};
+function lock(b){document.querySelectorAll('#review button,#chips input').forEach(e=>e.disabled=b)}
+function resetExport(){out=null;$('export').textContent='Export video';$('msg').textContent=''}
+
+/* ---------- buttons ---------- */
+$('chips').innerHTML=Object.entries(ITEMS).map(([k,n])=>`<label><input type="checkbox" data-k="${k}" ${opts[k]?'checked':''}>${n}</label>`).join('');
+$('chips').onchange=e=>{opts[e.target.dataset.k]=e.target.checked;try{localStorage.setItem('dc-opts',JSON.stringify(opts))}catch(_){}resetExport();draw()};
+$('start').onclick=openCamera;
+$('rec').onclick=()=>recorder&&recorder.state==='recording'?stopRec():startRec();
+$('last').onclick=()=>{resetExport();openReview()};
+$('back').onclick=()=>{video.pause();$('play').textContent='▶ Play';resetExport();show('home');$('last').hidden=false};
+tx('meta','readonly',s=>s.get('run')).then(m=>$('last').hidden=!m).catch(()=>{});
+</script>
+</body>
+</html>
