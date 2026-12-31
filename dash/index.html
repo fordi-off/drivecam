@@ -23,6 +23,7 @@ header{display:flex;gap:8px;align-items:center}
 #stat::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:#66656a}
 #stat[data-s=ok]::before{background:#35d07f}#stat[data-s=busy]::before{background:#ffc23d}#stat[data-s=err]::before{background:var(--hot)}
 #rev{padding:0 12px 0 8px;display:flex;align-items:flex-end;gap:3px;height:clamp(70px,20vh,120px);margin-top:12px}
+#revbox{position:relative}#yr{position:absolute;left:0;top:0;font-size:24px;z-index:1}
 #rev i{flex:1;background:var(--off);transform:skewX(-12deg)}
 #rev i.l{background:var(--ink)}#rev i.r{background:#4a1a17}#rev i.r.l,#rev.shift i.l{background:var(--hot)}
 #scale{display:flex;justify-content:space-between;color:var(--dim);font-size:14px;font-weight:700;font-style:italic;margin:4px 2px 0}
@@ -70,7 +71,7 @@ input,select,textarea{width:100%;min-height:44px;margin-top:4px;background:#0c0c
 </head>
 <body>
 <header><div id="stat" role="status">Not connected</div><button id="editB">Edit</button><button id="setB">Setup</button><button id="conB" class="go">Connect</button></header>
-<div id="rev" aria-hidden="true"></div><div id="scale" aria-hidden="true"></div>
+<div id="revbox"><time id="yr" class="num" aria-label="Year"></time><div id="rev" aria-hidden="true"></div></div><div id="scale" aria-hidden="true"></div>
 <section id="hero">
 <div><div id="a" class="num">–</div><small id="aL"></small></div>
 <div><div id="b" class="num">–</div><small id="bL"></small></div>
@@ -305,7 +306,7 @@ async function lost(){
 }
 async function retry(){const my=run;for(let i=0;i<8&&live&&my===run;i++){await sleep(2000);if(!live||my!==run)return;try{await openPort();await setup();stat('Live','ok');poll(my);return}catch(e){log('Retry: '+e.message)}}if(live&&my===run){stop();stat('Connection lost','err')}}
 function stop(){live=false;run++;clearInterval(demo);demo=null;V={};bad={};mute=false;try{dev?.gatt.disconnect()}catch{}$('conB').textContent='Connect';stat('Not connected')}
-log('Dash v4');
+log('Dash v5');
 let lock;async function awake(){try{lock=await navigator.wakeLock?.request('screen')}catch{}}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(live||demo))awake()});
 
@@ -345,6 +346,7 @@ function smooth(id){const v=get(id);if(v==null)return sm[id]=null;const s=sm[id]
 let last=0;
 function frame(ts){
  requestAnimationFrame(frame);if(ts-last<33||document.hidden)return;last=ts;
+ txt($('yr'),String(new Date().getFullYear()));
  const seen={},val=id=>id in seen?seen[id]:seen[id]=smooth(id);
  const n=val('rpm')||0,lit=Math.round(Math.min(1,n/S.rmax)*SEG);
  if(lit!==segs.lit){segs.forEach((e,i)=>e.classList.toggle('l',i<lit));segs.lit=lit}
