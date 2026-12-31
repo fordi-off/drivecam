@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0c0c0d">
+<title>C200 Dash</title>
+<style>
+:root{color-scheme:dark;--bg:#0c0c0d;--panel:#17171a;--off:#2a2a2e;--ink:#f6f5f2;--dim:#a09f9b;--hot:#ff2b1c;--acc:#ff2b1c}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+body{margin:0;min-height:100dvh;background:var(--bg);color:var(--ink);font:500 16px/1.35 "Avenir Next Condensed","Roboto Condensed","Arial Narrow",system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-x:hidden;touch-action:manipulation;
+padding:max(8px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+button,input,select,textarea{font:inherit;color:inherit}
+button{border:0;background:var(--off);min-height:44px;padding:0 16px;border-radius:4px;font-weight:700;cursor:pointer}
+button.go{background:var(--acc);color:var(--on,#fff)}
+button.on{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.num{font-weight:800;font-style:italic;line-height:.9;letter-spacing:-.02em}
+header{display:flex;gap:8px;align-items:center}
+#stat{flex:1;color:var(--dim);font-size:15px;display:flex;align-items:center;gap:8px}
+#stat::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:#66656a}
+#stat[data-s=ok]::before{background:#35d07f}#stat[data-s=busy]::before{background:#ffc23d}#stat[data-s=err]::before{background:var(--hot)}
+#rev{padding:0 12px 0 8px;display:flex;align-items:flex-end;gap:3px;height:clamp(70px,20vh,120px);margin-top:12px}
+#rev i{flex:1;background:var(--off);transform:skewX(-12deg)}
+#rev i.l{background:var(--ink)}#rev i.r{background:#4a1a17}#rev i.r.l,#rev.shift i.l{background:var(--hot)}
+#scale{display:flex;justify-content:space-between;color:var(--dim);font-size:14px;font-weight:700;font-style:italic;margin:4px 2px 0}
+#hero{display:grid;grid-template-columns:1.4fr 1fr;gap:4px 12px;align-items:end;margin:10px 0 12px}
+#hero small,.tile small{color:var(--dim);font-size:14px;font-weight:600}
+#a{font-size:clamp(84px,27vw,132px)}#b{font-size:clamp(46px,14vw,76px)}
+#hero>div:nth-child(2){text-align:right}
+#barbox{grid-column:1/-1;margin-top:8px}
+#barbox p{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 5px}
+#barbox b{font-size:28px}
+.bar{position:relative;height:8px;background:var(--off);overflow:hidden;transform:skewX(-12deg)}
+#barbox .bar{height:24px}
+.bar i{position:absolute;inset:0;background:var(--acc);transform-origin:0 50%;transform:scaleX(0)}
+.bar u{position:absolute;top:0;bottom:0;width:3px;background:var(--ink);left:0}
+#grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.tile{position:relative;background:var(--panel);border-radius:4px;padding:10px 12px;min-height:104px;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden}
+.tile.w{grid-column:span 2}
+.tile .top{display:flex;justify-content:space-between;gap:6px}
+.tile .top small:first-child{color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .top small:last-child{white-space:nowrap}
+.tile .val{display:flex;align-items:baseline;gap:5px}
+.tile .num{font-size:42px}
+.tile.dash .num{color:#66656a}
+.tile.hot{background:var(--hot)}.tile.hot small{color:#fff}.tile.hot .bar i{background:#fff}
+.tile svg{width:100%;max-height:112px;display:block}.tile svg path{fill:none;stroke-width:9;stroke:var(--off)}.tile svg .f{stroke:var(--acc)}.tile.hot svg .f{stroke:#fff}
+.tile.s-dial .val{position:absolute;left:0;right:0;bottom:12px;justify-content:center}.tile.s-dial .num{font-size:34px}
+.tile canvas{width:100%;height:44px;display:block}
+.edit .tile{outline:2px dashed #6d6c71;outline-offset:-2px;cursor:pointer}
+#add{display:none;min-height:104px;background:none;border:2px dashed #6d6c71}.edit #add{display:block}
+dialog{border:0;padding:16px;background:#1d1d21;color:var(--ink);width:min(560px,100%);max-width:100%;max-height:86dvh;overflow:auto;margin:auto auto 0;border-radius:10px 10px 0 0;padding-bottom:max(16px,env(safe-area-inset-bottom))}
+dialog::backdrop{background:#000a}
+dialog h2{margin:0 0 12px;font-size:26px;font-style:italic;line-height:1.1}
+dialog h3{margin:20px 0 8px;font-size:17px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}.row>button{flex:1}
+.f3{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+label{display:block;font-size:14px;color:var(--dim)}
+input,select,textarea{width:100%;min-height:44px;margin-top:4px;background:#0c0c0d;border:1px solid #46454b;border-radius:4px;padding:8px 10px;color:var(--ink);font-size:16px}
+.sw button{flex:none;width:44px;padding:0;border:3px solid transparent}.sw button.on{border-color:var(--ink)}
+.hint{color:var(--dim);font-size:14px;margin:6px 0}
+#log{height:180px;font:12px/1.4 ui-monospace,Menlo,monospace;white-space:pre}
+@media(min-width:640px){#grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(orientation:landscape) and (max-height:520px){#rev{height:64px;margin-top:6px}#hero{grid-template-columns:auto auto 1fr;gap:4px 28px;margin:6px 0 8px}#rev i:nth-child(n){transform:skewX(-8deg)}#a{font-size:84px}#b{font-size:52px}#hero>div:nth-child(2){text-align:left}#barbox{grid-column:auto;margin:0}.tile{min-height:92px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header><div id="stat" role="status">Not connected</div><button id="editB">Edit</button><button id="setB">Setup</button><button id="conB" class="go">Connect</button></header>
+<div id="rev" aria-hidden="true"></div><div id="scale" aria-hidden="true"></div>
+<section id="hero">
+<div><div id="a" class="num">–</div><small id="aL"></small></div>
+<div><div id="b" class="num">–</div><small id="bL"></small></div>
+<div id="barbox"><p><small id="cL"></small><b id="c" class="num">–</b></p><div class="bar"><i id="cI"></i><u id="cP"></u></div></div>
+</section>
+<main id="grid"></main>
+<dialog id="dlg"></dialog>
+
+<script>
+'use strict';
+const $=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+
+/* ---------- Sensors. pid = standard OBD request, calc = worked out from others ---------- */
+const w=(a,b)=>a*256+b;
+const M={
+ rpm:{n:'Engine speed',u:'rpm',pid:'0C',f:(a,b)=>w(a,b)/4,max:5000,fast:1},
+ speed:{n:'Speed',u:'km/h',pid:'0D',f:a=>a,max:240,fast:1},
+ load:{n:'Engine load',u:'%',pid:'04',f:a=>a/2.55,max:100,fast:1},
+ map:{n:'Intake pressure',u:'kPa',pid:'0B',f:a=>a,max:255,fast:1},
+ boost:{n:'Turbo boost',u:'bar',deps:['map','baro','rpm'],d:2,max:1.6,calc:()=>{const m=get('map');return m==null?null:Math.max(0,(m-(get('baro')??baro0))/100)}},
+ torque:{n:'Torque',u:'Nm',deps:['tqa','tqr','load','rpm'],max:300,calc:()=>{
+  const a=get('tqa'),r=get('tqr');if(a!=null&&r)return Math.max(0,a*r/100);
+  const l=get('load'),n=get('rpm');return l==null||n==null?null:l/100*curve(n)}},
+ power:{n:'Power',u:'hp',deps:['tqa','tqr','load','rpm'],max:150,calc:()=>{const t=get('torque'),n=get('rpm');return t==null||n==null?null:t*n/9549*1.36}},
+ lph:{n:'Fuel flow',u:'L/h',deps:['fr','load','rpm'],d:1,max:30,calc:()=>{
+  const x=get('fr');if(x!=null)return x*S.fuelK;
+  const l=get('load'),n=get('rpm');if(l==null||n==null)return null;
+  return l/100*curve(n)*n/9549*205/832*S.fuelK}}, /* kW x g/kWh / g per litre diesel */
+ cons:{n:'Fuel use now',u:'L/100',deps:['fr','load','rpm','speed'],d:1,max:20,calc:()=>{const f=get('lph'),s=get('speed');return f==null||s==null||s<5?null:Math.min(99,f/s*100)}},
+ avg:{n:'Trip average',u:'L/100',deps:['fr','load','rpm','speed'],d:1,max:15,calc:()=>trip.km>.1?trip.l/trip.km*100:null},
+ used:{n:'Trip fuel',u:'L',deps:['fr','load','rpm'],d:2,max:10,calc:()=>trip.l},
+ dist:{n:'Trip distance',u:'km',deps:['speed'],d:1,max:100,calc:()=>trip.km},
+ cool:{n:'Coolant',u:'°C',pid:'05',f:a=>a-40,max:130,warn:108},
+ oil:{n:'Oil temp',u:'°C',pid:'5C',f:a=>a-40,max:150,warn:130},
+ iat:{n:'Intake air',u:'°C',pid:'0F',f:a=>a-40,max:90,warn:75},
+ amb:{n:'Outside',u:'°C',pid:'46',f:a=>a-40,max:50},
+ maf:{n:'Air flow',u:'g/s',pid:'10',f:(a,b)=>w(a,b)/100,d:1,max:160,fast:1},
+ rail:{n:'Rail pressure',u:'bar',pid:'23',f:(a,b)=>w(a,b)/10,max:1800,fast:1},
+ pedal:{n:'Pedal',u:'%',pid:'49',f:a=>a/2.55,max:100,fast:1},
+ thr:{n:'Throttle flap',u:'%',pid:'11',f:a=>a/2.55,max:100},
+ egr:{n:'EGR',u:'%',pid:'2C',f:a=>a/2.55,max:100},
+ fuel:{n:'Fuel level',u:'%',pid:'2F',f:a=>a/2.55,max:100},
+ baro:{n:'Air pressure',u:'kPa',pid:'33',f:a=>a,max:110},
+ volt:{n:'Battery',u:'V',at:'ATRV',d:1,max:16,min:10,warn:15.2},
+ run:{n:'Engine on',u:'min',pid:'1F',f:(a,b)=>w(a,b)/60,max:120},
+ fr:{n:'Fuel rate (ECU)',u:'L/h',pid:'5E',f:(a,b)=>w(a,b)/20,d:1,max:30,fast:1},
+ tqa:{n:'Torque (ECU)',u:'%',pid:'62',f:a=>a-125,max:100,fast:1},
+ tqr:{n:'Reference torque',u:'Nm',pid:'63',f:(a,b)=>w(a,b),max:500}
+};
+const BUILTIN=Object.keys(M);
+
+/* ---------- Saved settings ---------- */
+const DEF={acc:'#ff2b1c',a:'speed',b:'boost',c:'torque',tq:270,kw:100,red:4500,rmax:5000,fuelK:1,custom:[],
+ tiles:[{m:'cool',s:'dial'},{m:'cons',s:'bar'},{m:'boost',s:'graph',w:1},{m:'power',s:'bar'},{m:'load',s:'bar'},{m:'iat',s:'num'},{m:'volt',s:'num'},{m:'avg',s:'num'},{m:'oil',s:'dial'}]};
+let S=structuredClone(DEF);
+try{S={...S,...JSON.parse(localStorage.c200dash||'{}')}}catch{}
+const save=()=>{try{localStorage.c200dash=JSON.stringify(S)}catch{}};
+function loadCustom(){
+ for(const k in M)if(!BUILTIN.includes(k))delete M[k];
+ for(const c of S.custom)M[c.id]={n:c.n,u:c.u,cmd:c.cmd,hdr:c.hdr,f:formula(c.fx),d:1,max:+c.max||100};
+ S.tiles=S.tiles.filter(t=>M[t.m]);for(const k of'abc')if(!M[S[k]])S[k]=DEF[k];
+}
+function formula(x){ // letters A-F and arithmetic only
+ if(!/^[A-F0-9+\-*/(). ]+$/.test(x)||/[A-F]{2}/.test(x))throw Error('Formula may only use A to F, numbers and + - * / ( )');
+ return new Function('A','B','C','D','E','F','return '+x);
+}
+
+/* ---------- Values ---------- */
+let V={},peak={},baro0=101,sup=null,bad={},trip={km:0,l:0},demo=null;
+const now=()=>performance.now();
+function get(id){const m=M[id];if(!m)return null;if(m.calc){const v=m.calc();return Number.isFinite(v)?v:null}
+ const x=V[id];return x&&now()-x.t<(m.fast?4000:20000)?x.v:null}
+function put(id,v){if(!Number.isFinite(v))return;V[id]={v,t:now()};if(id==='map'&&get('rpm')===0)baro0=v}
+function curve(n){ // full-load torque from the two numbers in Setup
+ if(n<300)return 0;
+ const ramp=n<1600?.45+.55*Math.max(0,(n-800)/800):1;
+ return Math.min(S.tq*ramp,S.kw*9549/n)*(n>4200?Math.max(.3,1-(n-4200)/1500):1)}
+const supported=id=>{const m=M[id];if(m.calc){return id==='boost'?supported('map'):true}
+ if(bad[id]>=4)return false;return !m.pid||!sup||sup.has(m.pid)};
+
+/* ---------- ELM327 over Bluetooth LE ---------- */
+const U=x=>'0000'+x+'-0000-1000-8000-00805f9b34fb';
+const SVC=[U('fff0'),U('ffe0'),U('18f0'),'e7810a71-73ae-499d-8c15-faa9aef0c3f2','49535343-fe7d-4ae5-8fa9-9fafd205e455','6e400001-b5a3-f393-e0a9-e50e24dcca9e'];
+let dev,tx,rx,buf='',wait=null,live=false,run=0,hdr='',can11=false,quick='1',logs=[];
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const log=s=>{logs.push(s);if(logs.length>300)logs.shift();const l=$('log');if(l){l.value=logs.join('\n');l.scrollTop=l.scrollHeight}};
+function stat(t,s=''){$('stat').textContent=t;$('stat').dataset.s=s}
+function onData(e){
+ buf+=new TextDecoder().decode(e.target.value).replace(/\0/g,'');
+ if(buf.includes('>')&&wait){const r=buf.slice(0,buf.indexOf('>'));buf='';const f=wait;wait=null;f(r)}
+}
+async function send(cmd,ms=2500){
+ buf='';const data=new TextEncoder().encode(cmd+'\r');
+ let timer;const p=new Promise((ok,no)=>{wait=ok;timer=setTimeout(()=>{wait=null;no(Error('timeout'))},ms)});p.catch(()=>{});
+ try{
+  for(let i=0;i<data.length;i+=20){const c=data.slice(i,i+20);
+   if(tx.properties.writeWithoutResponse&&tx.writeValueWithoutResponse)await tx.writeValueWithoutResponse(c);
+   else if(tx.writeValueWithResponse)await tx.writeValueWithResponse(c);else await tx.writeValue(c)}
+  const r=(await p).replace(/SEARCHING\.*/g,'').split(/[\r\n]+/).map(x=>x.trim()).filter(x=>x&&x!==cmd);
+  log(cmd+'  →  '+r.join(' | '));return r;
+ }catch(e){wait=null;log(cmd+'  →  '+e.message);if(e.message==='timeout')await sleep(300);throw e}
+ finally{clearTimeout(timer)}
+}
+// find the data bytes that follow the expected reply prefix
+function parse(lines,req){
+ const want=(parseInt(req.slice(0,2),16)+64).toString(16).toUpperCase()+req.slice(2);
+ let L=lines.map(x=>x.replace(/\s/g,'').toUpperCase());
+ if(L.some(x=>/^[0-9A-F]:/.test(x)))L=[L.filter(x=>/^[0-9A-F]:/.test(x)).map(x=>x.slice(2)).join('')];
+ const hit=L.filter(x=>x.startsWith(want)&&/^[0-9A-F]+$/.test(x));
+ return hit.map(x=>(x.slice(want.length).match(/../g)||[]).map(h=>parseInt(h,16)));
+}
+async function openPort(){
+ const g=await dev.gatt.connect();let list=[];
+ for(const u of SVC)try{list.push(await g.getPrimaryService(u))}catch{}
+ if(!list.length)throw Error('This Bluetooth device does not look like an ELM327 LE adapter');
+ for(const s of list){
+  const ch=await s.getCharacteristics();
+  const ns=ch.filter(c=>c.properties.notify||c.properties.indicate),ws=ch.filter(c=>c.properties.write||c.properties.writeWithoutResponse);
+  for(const n of ns){
+   try{n.addEventListener('characteristicvaluechanged',onData);await n.startNotifications()}catch{n.removeEventListener('characteristicvaluechanged',onData);continue}
+   for(const c of [...ws].sort((x,y)=>(x.uuid===n.uuid)-(y.uuid===n.uuid))){
+    tx=c;rx=n;log('Trying '+s.uuid.slice(0,8)+' / '+c.uuid.slice(0,8));
+    try{const r=await send('ATI',1800);if(r.length)return}catch{}
+   }
+   n.removeEventListener('characteristicvaluechanged',onData);try{await n.stopNotifications()}catch{}
+  }
+ }
+ throw Error('Adapter found but it does not answer');
+}
+async function setup(){
+ try{await send('ATZ',4000)}catch{}
+ for(const c of['ATE0','ATL0','ATS0','ATH0','ATAT1','ATSP0'])try{await send(c)}catch{}
+ stat('Looking for the car…','busy');
+ let ok=false;
+ for(let i=0;i<3&&!ok;i++){try{ok=parse(await send('0100',15000),'0100').length>0}catch{}if(!ok)await sleep(600)}
+ if(!ok)throw Error('Adapter OK, car silent. Is the ignition on?');
+ hdr='';can11=false;quick='1';sup=null;bad={};
+ try{const p=(await send('ATDPN')).join('');can11=/[68]$/.test(p)}catch{}
+ if(can11){await header('7E0');let r=[];try{r=parse(await send('0100',4000),'0100')}catch{}
+  if(!r.length){await send('ATSH7DF');await send('ATAR');can11=false}}
+ const set=new Set();
+ for(const base of[0,32,64,96]){
+  const pid=base.toString(16).padStart(2,'0').toUpperCase();if(base&&!set.has(pid))break;
+  let rs=[];try{rs=parse(await send('01'+pid,4000),'01'+pid)}catch{}
+  for(const b of rs)for(let i=0;i<32;i++)if(b[i>>3]&(128>>(i&7)))set.add((base+i+1).toString(16).padStart(2,'0').toUpperCase());
+ }
+ if(set.size)sup=set;log('Car supports: '+[...set].join(' '));
+}
+async function header(h){if(!can11||hdr===h)return;await send('ATSH'+h);await send('ATCRA'+(parseInt(h,16)+8).toString(16).toUpperCase());hdr=h}
+function needed(){
+ const out=new Set(['rpm','speed','load']);
+ for(const id of[S.a,S.b,S.c,...S.tiles.map(t=>t.m)])for(const d of M[id].calc?M[id].deps:[id])out.add(d);
+ return[...out].filter(supported);
+}
+async function ask(id){
+ const m=M[id];
+ if(m.at){const v=parseFloat((await send(m.at)).join(''));put(id,v);return}
+ const req=m.cmd||'01'+m.pid;await header(m.hdr||'7E0');
+ let r=await send(req+(m.pid&&can11?quick:''));
+ if(r[0]==='?'&&quick&&m.pid){quick='';r=await send(req)}
+ const p=parse(r,req)[0];
+ if(p?.length){put(id,m.f(...p));bad[id]=0;return true}
+ if(r.some(x=>/NO DATA|^7F/.test(x.toUpperCase()))){if(!m.fast||m.cmd)bad[id]=(bad[id]||0)+1}
+ else await sleep(150);
+}
+async function poll(my){
+ let slow=0,miss=0;
+ while(my===run&&live){
+  const all=needed(),F=all.filter(i=>M[i].fast),L=all.filter(i=>!M[i].fast);
+  const seq=[...F];if(L.length)seq.push(L[slow++%L.length]);
+  let got=false;
+  for(const id of seq){if(my!==run||!live)return;try{if(await ask(id))got=true}catch(e){if(!dev?.gatt.connected)return}}
+  miss=got?0:miss+1;
+  if(got)stat('Live','ok');else if(miss>3){stat('No data. Is the ignition on?','err');await sleep(1000)}
+ }
+}
+async function begin(){
+ const my=++run;live=true;stat('Connecting…','busy');$('conB').textContent='Stop';
+ await openPort();await setup();if(my!==run)return;stat('Live','ok');awake();poll(my);
+}
+async function connect(){
+ if(live||demo){stop();return}
+ if(!navigator.bluetooth){noBT();return}
+ try{dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:SVC})}
+ catch(e){if(e.name!=='NotFoundError')stat(e.message,'err');return}
+ dev.removeEventListener('gattserverdisconnected',lost);dev.addEventListener('gattserverdisconnected',lost);
+ try{await begin()}catch(e){fail(e)}
+}
+function fail(e){if(!live)return;const d=dev;stop();stat(e.message,'err');log('Error: '+e.message)}
+async function lost(){
+ if(!live)return;const my=++run;stat('Reconnecting…','busy');log('Link lost');
+ for(let i=0;i<8&&live&&my===run;i++){await sleep(1500);if(!live||my!==run)return;
+  try{await begin();return}catch(e){log('Retry: '+e.message);if(!live)return;if(run!==my){/* begin() took a new ticket */return retry(i)}}}
+}
+async function retry(){const my=run;for(let i=0;i<8&&live&&my===run;i++){await sleep(2000);if(!live||my!==run)return;try{await openPort();await setup();stat('Live','ok');poll(my);return}catch(e){log('Retry: '+e.message)}}if(live&&my===run){stop();stat('Connection lost','err')}}
+function stop(){live=false;run++;clearInterval(demo);demo=null;V={};sup=null;bad={};try{dev?.gatt.disconnect()}catch{}$('conB').textContent='Connect';stat('Not connected')}
+let lock;async function awake(){try{lock=await navigator.wakeLock?.request('screen')}catch{}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(live||demo))awake()});
+
+/* ---------- Demo drive ---------- */
+function startDemo(){
+ stop();let t=0,v=0,n=800,g=1,q=0;const R=[0,3.6,2.2,1.4,1,.83];$('conB').textContent='Stop';stat('Demo data','busy');awake();
+ demo=setInterval(()=>{t+=.1;const c=t%46,acc=c<20?1:c<30?.3:0;
+  q+=((acc?acc*92+Math.sin(t*3)*4:2)-q)*.12;
+  v=Math.max(0,v+(acc===1?1.25-v/170:acc?.02:-.95)*.6);
+  n=Math.max(790,v*R[g]*27);if(n>4100&&g<5)g++;if(n<1500&&g>1)g--;
+  const x={rpm:n,speed:v,load:v<1?24:q,map:101+Math.max(0,q-18)*1.45*Math.min(1,n/1900),baro:101,cool:88+Math.sin(t/20)*3,oil:94+Math.sin(t/30)*4,iat:31+q/12,amb:4,maf:n*q/3300+8,rail:320+q*11,pedal:acc*80,thr:90,egr:20-q/6,fuel:63,volt:14.1+Math.sin(t)/20,run:t*1+300/60};
+  for(const k in x)put(k,x[k]);for(const c of S.custom)put(c.id,M[c.id].max*(.5+Math.sin(t/5)*.2));
+ },100);
+}
+
+/* ---------- Drawing ---------- */
+const SEG=40;let segs=[],tiles=[],editing=false,sm={};
+function build(){
+ document.documentElement.style.setProperty('--acc',S.acc);
+ const [r,g,b]=[1,3,5].map(i=>parseInt(S.acc.slice(i,i+2),16));document.documentElement.style.setProperty('--on',r*.3+g*.59+b*.11>140?'#0c0c0d':'#fff');
+ $('rev').innerHTML=Array.from({length:SEG},(_,i)=>`<i class="${(i+.5)/SEG*S.rmax>=S.red?'r':''}" style="height:${28+72*Math.min(1,Math.sqrt(i/(SEG*.55)))}%"></i>`).join('');
+ segs=[...$('rev').children];segs.lit=0;
+ $('scale').innerHTML=Array.from({length:Math.floor(S.rmax/1000)+1},(_,i)=>`<span>${i}</span>`).join('');
+ for(const k of'abc')$(k+'L').textContent=M[S[k]].n+(k==='c'?'':' · '+M[S[k]].u);
+ $('grid').innerHTML=S.tiles.map((t,i)=>{const m=M[t.m];return`<div class="tile s-${t.s} ${t.w?'w':''}" data-i="${i}">
+ <div class="top"><small>${esc(m.n)}</small><small class="pk"></small></div>
+ ${t.s==='dial'?'<svg viewBox="0 0 120 84"><path d="M17 76A48 48 0 1 1 103 76"/><path class="f" pathLength="100" stroke-dasharray="0 200" d="M17 76A48 48 0 1 1 103 76"/></svg>':''}
+ <div class="val"><span class="num">–</span><small>${esc(m.u)}</small></div>
+ ${t.s==='bar'?'<div class="bar"><i></i></div>':t.s==='graph'?'<canvas></canvas>':''}</div>`}).join('')+'<button id="add">+ Add gauge</button>';
+ tiles=[...$('grid').querySelectorAll('.tile')].map((el,i)=>({el,t:S.tiles[i],num:el.querySelector('.num'),pk:el.querySelector('.pk'),bar:el.querySelector('.bar i'),arc:el.querySelector('.f'),cv:el.querySelector('canvas'),h:[]}));
+ for(const x of tiles)x.t.m in sm||(sm[x.t.m]=null);
+ $('add').onclick=()=>addSheet();
+}
+const txt=(el,s)=>{if(el.textContent!==s)el.textContent=s};
+const fmt=(id,v)=>v==null?'–':v.toFixed(M[id].d||0).replace(/^-(0(\.0+)?)$/,'$1');
+function smooth(id){const v=get(id);if(v==null)return sm[id]=null;const s=sm[id];return sm[id]=s==null?v:Math.abs(v-s)<.002*M[id].max?v:s+(v-s)*.25}
+let last=0;
+function frame(ts){
+ requestAnimationFrame(frame);if(ts-last<33||document.hidden)return;last=ts;
+ const seen={},val=id=>id in seen?seen[id]:seen[id]=smooth(id);
+ const n=val('rpm')||0,lit=Math.round(Math.min(1,n/S.rmax)*SEG);
+ if(lit!==segs.lit){segs.forEach((e,i)=>e.classList.toggle('l',i<lit));segs.lit=lit}
+ $('rev').classList.toggle('shift',n>=S.red);
+ for(const k of'abc')txt($(k),fmt(S[k],val(S[k]))+(k==='c'&&val(S[k])!=null?' '+M[S[k]].u:''));
+ const cm=M[S.c],top=S.c==='torque'?S.tq*1.05:S.c==='power'?S.kw*1.36*1.05:cm.max;
+ $('cI').style.transform=`scaleX(${Math.max(0,Math.min(1,(val(S.c)||0)/top))})`;
+ $('cP').style.left=`calc(${Math.min(1,(peak[S.c]||0)/top)*100}% - 3px)`;
+ for(const x of tiles){
+  const id=x.t.m,m=M[id],v=val(id),lo=x.t.min??m.min??0,hi=x.t.max??m.max,p=v==null?0:Math.max(0,Math.min(1,(v-lo)/(hi-lo||1))),wa=x.t.warn??m.warn;
+  txt(x.num,fmt(id,v));x.el.classList.toggle('dash',v==null);x.el.classList.toggle('hot',wa!=null&&v!=null&&v>=wa);
+  txt(x.pk,(live&&!supported(id))?'Not in this car':peak[id]==null||['avg','used','dist'].includes(id)?'':'max '+fmt(id,peak[id]));
+  if(x.bar)x.bar.style.transform=`scaleX(${p})`;
+  if(x.arc)x.arc.setAttribute('stroke-dasharray',p*100+' 200');
+ }
+}
+function graph(x){
+ const c=x.cv,W=c.clientWidth,H=c.clientHeight,d=Math.min(2,devicePixelRatio||1);if(!W)return;if(c.width!==Math.round(W*d)){c.width=Math.round(W*d);c.height=H*d}
+ const g=c.getContext('2d'),m=M[x.t.m],lo=x.t.min??m.min??0,hi=x.t.max??m.max;g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,W,H);
+ g.beginPath();let on=false,q=0;x.h.forEach((v,i)=>{if(v==null){on=false;return}q=W-(x.h.length-1-i)*W/119;const y=H-2-Math.max(0,Math.min(1,(v-lo)/(hi-lo||1)))*(H-4);on?g.lineTo(q,y):g.moveTo(q,y);on=true});
+ g.strokeStyle=x.el.classList.contains('hot')?'#fff':S.acc;g.lineWidth=2.5;g.lineJoin='round';g.stroke();
+}
+let tick=now();
+setInterval(()=>{ // trip, peaks and graphs, four times a second
+ const t=now(),h=Math.min(2,(t-tick)/1000)/3600;tick=t;if(!live&&!demo)return;
+ trip.km+=(get('speed')||0)*h;trip.l+=(get('lph')||0)*h;
+ for(const id of new Set([S.a,S.b,S.c,...S.tiles.map(x=>x.m)])){const v=get(id);if(v!=null&&!(peak[id]>=v))peak[id]=v}
+ for(const x of tiles)if(x.cv){x.h.push(get(x.t.m));if(x.h.length>120)x.h.shift();graph(x)}
+},250);
+
+/* ---------- Sheets ---------- */
+const D=$('dlg'),show=h=>{D.innerHTML=h;if(!D.open)D.showModal();D.scrollTop=0},shut=()=>D.close();
+D.addEventListener('click',e=>{if(e.target===D)shut()});
+const opts=sel=>Object.entries(M).map(([k,m])=>`<option value="${esc(k)}" ${k===sel?'selected':''}>${esc(m.n)} (${esc(m.u)})</option>`).join('');
+const numv=id=>{const v=$(id).value.trim().replace(',','.');return v===''||!Number.isFinite(+v)?undefined:+v};
+function tileSheet(i){
+ const t=S.tiles[i],m=M[t.m],r=()=>{save();build();tileSheet(i)};
+ show(`<h2>${esc(m.n)}</h2><label>Shows<select id="tm">${opts(t.m)}</select></label><h3>Style</h3>
+ <div class="row">${[['num','Number'],['bar','Bar'],['dial','Dial'],['graph','Graph']].map(([k,n])=>`<button data-s="${k}" class="${t.s===k?'on':''}">${n}</button>`).join('')}</div>
+ <div class="row"><button id="tl">Move back</button><button id="tr">Move forward</button><button id="tw" class="${t.w?'on':''}">Wide</button></div>
+ <div class="f3"><label>Min<input id="t0" inputmode="decimal" value="${t.min??m.min??0}"></label><label>Max<input id="t1" inputmode="decimal" value="${t.max??m.max}"></label><label>Turn red at<input id="t2" inputmode="decimal" value="${t.warn===1e9?'':t.warn??m.warn??''}"></label></div>
+ <div class="row" style="margin-top:16px"><button id="tx">Remove</button><button id="td" class="go">Done</button></div>`);
+ D.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{t.s=b.dataset.s;r()});
+ const mv=d=>{const j=i+d;if(j<0||j>=S.tiles.length)return;[S.tiles[i],S.tiles[j]]=[S.tiles[j],S.tiles[i]];i=j;r()};
+ $('tl').onclick=()=>mv(-1);$('tr').onclick=()=>mv(1);$('tw').onclick=()=>{t.w=t.w?0:1;r()};
+ $('tm').onchange=e=>{t.m=e.target.value;delete t.min;delete t.max;delete t.warn;r()};
+ for(const[k,f]of[['t0','min'],['t1','max'],['t2','warn']])$(k).onchange=()=>{const v=numv(k);if(v===undefined){if(f==='warn')t.warn=1e9;else delete t[f]}else t[f]=v;save();build()};
+ $('tx').onclick=()=>{S.tiles.splice(i,1);save();build();shut()};$('td').onclick=shut;
+}
+function addSheet(){
+ show(`<h2>Add gauge</h2><div class="row">${Object.entries(M).map(([k,m])=>`<button data-m="${esc(k)}" style="flex:1 1 45%">${esc(m.n)}</button>`).join('')}</div>`);
+ D.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{S.tiles.push({m:b.dataset.m,s:'bar'});save();build();tileSheet(S.tiles.length-1)});
+}
+function noBT(){
+ show(`<h2>This browser has no Bluetooth</h2><p>Safari and Chrome on iPhone cannot reach Bluetooth from a web page. Install the free app <b>Bluefy</b> from the App Store and open this page's https address in it.</p><p class="hint">On Android, open the https address in Chrome.</p><div class="row"><button id="nd" class="go">Run demo</button><button id="nx">Close</button></div>`);
+ $('nd').onclick=()=>{shut();startDemo()};$('nx').onclick=shut;
+}
+function setSheet(){
+ show(`<h2>Setup</h2><div class="row"><button id="sd">${demo?'Stop demo':'Run demo'}</button><button id="sr">Reset trip and max</button></div>
+ <h3>Colour</h3><div class="row sw">${['#ff2b1c','#ffd400','#ff7a00','#00c2b2','#2f8cff','#f6f5f2'].map(c=>`<button data-c="${c}" aria-label="Colour ${c}" class="${S.acc===c?'on':''}" style="background:${c}"></button>`).join('')}</div>
+ <h3>Main display</h3><div class="f3"><label>Big number<select id="sa">${opts(S.a)}</select></label><label>Second number<select id="sb">${opts(S.b)}</select></label><label>Wide bar<select id="sc">${opts(S.c)}</select></label></div>
+ <h3>Engine</h3><div class="f3">${[['tq','Max torque (Nm)'],['kw','Max power (kW)'],['red','Red zone from (rpm)'],['rmax','Rev counter max'],['fuelK','Fuel correction (×)']].map(([k,n])=>`<label>${n}<input id="s_${k}" inputmode="decimal" value="${S[k]}"></label>`).join('')}</div>
+ <p class="hint">Torque, power and fuel are estimates from engine load, unless the car sends them itself. To calibrate fuel: litres at the pump ÷ litres shown.</p>
+ <h3>Custom sensor</h3><p class="hint">For Mercedes-only values the standard list lacks. Read requests only (01, 21, 22). A is the first data byte.</p>
+ <div class="f3"><label>Name<input id="cn" placeholder="Gearbox oil"></label><label>Unit<input id="cu" placeholder="°C"></label><label>Request<input id="cc" placeholder="22F40C" autocapitalize="characters"></label><label>Address<input id="ch" value="7E0"></label><label>Formula<input id="cf" value="A-40" autocapitalize="characters"></label><label>Max<input id="cm" inputmode="decimal" value="150"></label></div>
+ <p id="ce" class="hint" role="alert"></p><div class="row"><button id="ca">Add sensor</button></div>
+ ${S.custom.map(c=>`<div class="row"><button data-x="${esc(c.id)}">Delete ${esc(c.n)}</button></div>`).join('')}
+ <h3>Adapter log</h3><textarea id="log" readonly aria-label="Adapter log"></textarea><div class="row" style="margin-top:8px"><button id="lc">Copy log</button><button id="sf">Reset layout</button></div>
+ <button id="sx" class="go" style="width:100%">Done</button>`);
+ $('log').value=logs.join('\n')||'Nothing yet. Connect first.';
+ $('sd').onclick=()=>{shut();demo?stop():startDemo()};
+ $('sr').onclick=()=>{trip={km:0,l:0};peak={};shut()};
+ D.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{S.acc=b.dataset.c;save();build();D.querySelectorAll('[data-c]').forEach(z=>z.classList.toggle('on',z===b))});
+ for(const k of'abc')$('s'+k).onchange=e=>{S[k]=e.target.value;save();build()};
+ for(const k of['tq','kw','red','rmax','fuelK'])$('s_'+k).onchange=e=>{const v=numv('s_'+k);if(v>0&&(k!=='rmax'||v>=1000&&v<=12000))S[k]=v;e.target.value=S[k];save();build()};
+ $('ca').onclick=()=>{const c={id:'c'+Date.now(),n:$('cn').value.trim(),u:$('cu').value.trim(),cmd:$('cc').value.replace(/\s/g,'').toUpperCase(),hdr:$('ch').value.trim().toUpperCase(),fx:$('cf').value.trim().toUpperCase(),max:numv('cm')||100};
+  try{if(!c.n)throw Error('Give it a name');if(!/^(01[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4})$/.test(c.cmd))throw Error('Request must look like 0105, 2130 or 22F40C');if(!/^7[0-9A-F]{2}$/.test(c.hdr))throw Error('Address must look like 7E0');formula(c.fx)(1,1,1,1,1,1);
+   S.custom.push(c);loadCustom();S.tiles.push({m:c.id,s:'bar'});save();build();setSheet()}catch(e){$('ce').textContent=e.message}};
+ D.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{S.custom=S.custom.filter(c=>c.id!==b.dataset.x);loadCustom();save();build();setSheet()});
+ $('lc').onclick=async()=>{try{await navigator.clipboard.writeText(logs.join('\n'));$('lc').textContent='Copied'}catch{$('log').select()}};
+ $('sf').onclick=()=>{S=structuredClone(DEF);loadCustom();save();build();shut()};$('sx').onclick=shut;
+}
+$('conB').onclick=connect;$('setB').onclick=setSheet;
+$('editB').onclick=()=>{editing=!editing;document.body.classList.toggle('edit',editing);$('editB').textContent=editing?'Done':'Edit';$('editB').classList.toggle('on',editing)};
+$('grid').addEventListener('click',e=>{const t=e.target.closest('.tile');if(editing&&t)tileSheet(+t.dataset.i)});
+try{loadCustom()}catch{S.custom=[];loadCustom()}
+build();requestAnimationFrame(frame);
+</script>
+</body>
+</html>
