@@ -22,8 +22,10 @@ header{display:flex;gap:8px;align-items:center}
 #stat{flex:1;color:var(--dim);font-size:15px;display:flex;align-items:center;gap:8px}
 #stat::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:#66656a}
 #stat[data-s=ok]::before{background:#35d07f}#stat[data-s=busy]::before{background:#ffc23d}#stat[data-s=err]::before{background:var(--hot)}
-#rev{padding:0 12px 0 8px;display:flex;align-items:flex-end;gap:3px;height:clamp(70px,20vh,120px);margin-top:12px}
-#revbox{position:relative}#yr{position:absolute;left:0;top:0;font-size:24px;z-index:1}
+#rev{padding:0 12px 0 8px;display:flex;align-items:flex-end;gap:3px;height:clamp(70px,20vh,120px)}
+#revbox{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;margin-top:12px}
+#gbox{grid-row:span 2;width:66px;display:flex;flex-direction:column;justify-content:flex-end}#gbox small{color:var(--dim);font-size:14px;font-weight:600;margin-top:6px}
+#g{font-size:112px;letter-spacing:-.04em}
 #rev i{flex:1;background:var(--off);transform:skewX(-12deg)}
 #rev i.l{background:var(--ink)}#rev i.r{background:#4a1a17}#rev i.r.l,#rev.shift i.l{background:var(--hot)}
 #scale{display:flex;justify-content:space-between;color:var(--dim);font-size:14px;font-weight:700;font-style:italic;margin:4px 2px 0}
@@ -65,13 +67,13 @@ input,select,textarea{width:100%;min-height:44px;margin-top:4px;background:#0c0c
 .hint{color:var(--dim);font-size:14px;margin:6px 0}
 #log{height:180px;font:12px/1.4 ui-monospace,Menlo,monospace;white-space:pre}
 @media(min-width:640px){#grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
-@media(orientation:landscape) and (max-height:520px){#rev{height:64px;margin-top:6px}#hero{grid-template-columns:auto auto 1fr;gap:4px 28px;margin:6px 0 8px}#rev i:nth-child(n){transform:skewX(-8deg)}#a{font-size:84px}#b{font-size:52px}#hero>div:nth-child(2){text-align:left}#barbox{grid-column:auto;margin:0}.tile{min-height:92px}}
+@media(orientation:landscape) and (max-height:520px){#rev{height:64px}#revbox{margin-top:6px}#g{font-size:80px}#gbox{width:52px}#gbox small{margin-top:2px}#hero{grid-template-columns:auto auto 1fr;gap:4px 28px;margin:6px 0 8px}#rev i:nth-child(n){transform:skewX(-8deg)}#a{font-size:84px}#b{font-size:52px}#hero>div:nth-child(2){text-align:left}#barbox{grid-column:auto;margin:0}.tile{min-height:92px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <header><div id="stat" role="status">Not connected</div><button id="editB">Edit</button><button id="setB">Setup</button><button id="conB" class="go">Connect</button></header>
-<div id="revbox"><time id="yr" class="num" aria-label="Year"></time><div id="rev" aria-hidden="true"></div></div><div id="scale" aria-hidden="true"></div>
+<div id="revbox"><div id="gbox"><div id="g" class="num">–</div><small>Gear</small></div><div id="rev" aria-hidden="true"></div><div id="scale" aria-hidden="true"></div></div>
 <section id="hero">
 <div><div id="a" class="num">–</div><small id="aL"></small></div>
 <div><div id="b" class="num">–</div><small id="bL"></small></div>
@@ -89,6 +91,7 @@ const w=(a,b)=>a*256+b;
 const M={
  rpm:{n:'Engine speed',u:'rpm',pid:'0C',f:(a,b)=>w(a,b)/4,max:5000,fast:1},
  speed:{n:'Speed',u:'km/h',pid:'0D',f:a=>a,max:240,fast:1},
+ gear:{n:'Gear',u:'',deps:['rpm','speed'],max:5,calc:()=>gear.v&&now()-gear.t<10000?gear.v:null},
  load:{n:'Engine load',u:'%',pid:'04',f:a=>a/2.55,max:100,fast:1},
  map:{n:'Intake pressure',u:'kPa',pid:'0B',f:a=>a,max:255,fast:1},
  boost:{n:'Turbo boost',u:'bar',deps:['map','baro','rpm'],d:2,max:1.6,calc:()=>{const m=get('map');return m==null?null:Math.max(0,(m-(get('baro')??baro0))/100)}},
@@ -124,7 +127,7 @@ const M={
 const BUILTIN=Object.keys(M);
 
 /* ---------- Saved settings ---------- */
-const DEF={acc:'#ff2b1c',a:'speed',b:'boost',c:'torque',tq:270,kw:100,red:4500,rmax:5000,fuelK:1,custom:[],
+const DEF={acc:'#ff2b1c',a:'speed',b:'boost',c:'torque',tq:270,kw:100,red:4500,rmax:5000,fuelK:1,g4:23.9,custom:[],
  tiles:[{m:'cool',s:'dial'},{m:'cons',s:'bar'},{m:'boost',s:'graph',w:1},{m:'power',s:'bar'},{m:'load',s:'bar'},{m:'iat',s:'num'},{m:'volt',s:'num'},{m:'avg',s:'num'},{m:'fuel',s:'dial'},{m:'oil',s:'dial'}]};
 let S=structuredClone(DEF);
 try{S={...S,...JSON.parse(localStorage.c200dash||'{}')}}catch{}
@@ -145,7 +148,17 @@ const now=()=>performance.now();
 function get(id){const m=M[id];if(!m)return null;if(m.calc){const v=m.calc();return Number.isFinite(v)?v:null}
  const x=V[id];return x&&now()-x.t<(m.fast?10000:90000)?x.v:null}
 function age(id){const m=M[id];if(m.calc)return Math.max(0,...m.deps.filter(d=>V[d]&&M[d].fast).map(age));return V[id]&&m.fast?now()-V[id].t:0}
-function put(id,v){if(!Number.isFinite(v))return;V[id]={v,t:now()};if(id==='map'&&get('rpm')===0)baro0=v}
+// Gear from rpm / speed. The car does not send it. 5G-Tronic (722.6) ratios; S.g4 is rpm per km/h in 4th, 23.9 in this car's own log.
+const RATIO=[0,3.932,2.408,1.486,1,.831];let gear={v:0,t:0,next:0};
+function findGear(){
+ const n=V.rpm,s=V.speed;if(!n||!s||Math.abs(n.t-s.t)>1500)return;
+ const q=n.v/s.v/S.g4;
+ if(s.v<6||n.v<500||q<.76){gear={v:0,t:now(),next:0};return} // standing, crawling or coasting with the converter open
+ let g=1;while(g<5&&q<Math.sqrt(RATIO[g]*RATIO[g+1]))g++;
+ const sure=Math.abs(q/RATIO[g]-1)<.08; // clearly in gear: show at once. During a shift: wait for a second reading
+ if(g===gear.v||sure||gear.next===g||!gear.v)gear={v:g,t:now(),next:0};else gear.next=g;
+}
+function put(id,v){if(!Number.isFinite(v))return;V[id]={v,t:now()};if(id==='speed'||id==='rpm')findGear();if(id==='map'&&get('rpm')===0)baro0=v}
 function curve(n){ // full-load torque from the two numbers in Setup
  if(n<300)return 0;
  const ramp=n<1600?.45+.55*Math.max(0,(n-800)/800):1;
@@ -264,8 +277,8 @@ async function poll(my){
     if(b&&b.length>skip){done(id,m.f(...b.slice(skip)));good=true}
     else if(r.some(x=>/7F(21|22)/.test(x))){bad[id]=(bad[id]||0)+1;good=true}
    }else{
-    const set=[id];let size=2+m.f.length;
-    if(canPack&&!(pack.h===0&&N%2))for(const d of due.slice(1)){const x=M[d.id];if(x.pid&&size+1+x.f.length<=7&&set.length<3){set.push(d.id);size+=1+x.f.length}}
+    const set=[id],mate={rpm:'speed',speed:'rpm'}[id];let size=2+m.f.length; // rpm and speed together give the gear
+    if(canPack&&!(pack.h===0&&N%2))for(const d of due.slice(1).sort((a,b)=>(b.id===mate)-(a.id===mate))){const x=M[d.id];if(x.pid&&size+1+x.f.length<=7&&set.length<3){set.push(d.id);size+=1+x.f.length}}
     for(const i of set)tried[i]=N;
     r=await send('01'+set.map(i=>M[i].pid).join('')+WAYS[way].q);
     const b=parse(r,'01');
@@ -305,18 +318,18 @@ async function lost(){
   try{await begin();return}catch(e){log('Retry: '+e.message);if(!live)return;if(run!==my){/* begin() took a new ticket */return retry(i)}}}
 }
 async function retry(){const my=run;for(let i=0;i<8&&live&&my===run;i++){await sleep(2000);if(!live||my!==run)return;try{await openPort();await setup();stat('Live','ok');poll(my);return}catch(e){log('Retry: '+e.message)}}if(live&&my===run){stop();stat('Connection lost','err')}}
-function stop(){live=false;run++;clearInterval(demo);demo=null;V={};bad={};mute=false;try{dev?.gatt.disconnect()}catch{}$('conB').textContent='Connect';stat('Not connected')}
-log('Dash v5');
+function stop(){live=false;run++;clearInterval(demo);demo=null;V={};bad={};gear={v:0,t:0,next:0};mute=false;try{dev?.gatt.disconnect()}catch{}$('conB').textContent='Connect';stat('Not connected')}
+log('Dash v6');
 let lock;async function awake(){try{lock=await navigator.wakeLock?.request('screen')}catch{}}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(live||demo))awake()});
 
 /* ---------- Demo drive ---------- */
 function startDemo(){
- stop();let t=0,v=0,n=800,g=1,q=0;const R=[0,3.6,2.2,1.4,1,.83];$('conB').textContent='Stop';stat('Demo data','busy');awake();
+ stop();let t=0,v=0,n=800,g=1,q=0;const R=RATIO;$('conB').textContent='Stop';stat('Demo data','busy');awake();
  demo=setInterval(()=>{t+=.1;const c=t%46,acc=c<20?1:c<30?.3:0;
   q+=((acc?acc*92+Math.sin(t*3)*4:2)-q)*.12;
   v=Math.max(0,v+(acc===1?1.25-v/170:acc?.02:-.95)*.6);
-  n=Math.max(790,v*R[g]*27);if(n>4100&&g<5)g++;if(n<1500&&g>1)g--;
+  n=Math.max(790,v*R[g]*S.g4);if(n>4100&&g<5)g++;if(n<1500&&g>1)g--;
   const x={rpm:n,speed:v,load:v<1?24:q,map:101+Math.max(0,q-18)*1.45*Math.min(1,n/1900),baro:101,cool:88+Math.sin(t/20)*3,oil:94+Math.sin(t/30)*4,iat:31+q/12,amb:4,maf:n*q/3300+8,rail:320+q*11,pedal:acc*80,thr:90,egr:20-q/6,fuel:63,volt:14.1+Math.sin(t)/20,run:t*1+300/60};
   for(const k in x)put(k,x[k]);for(const c of S.custom)put(c.id,M[c.id].max*(.5+Math.sin(t/5)*.2));
  },100);
@@ -330,7 +343,7 @@ function build(){
  $('rev').innerHTML=Array.from({length:SEG},(_,i)=>`<i class="${(i+.5)/SEG*S.rmax>=S.red?'r':''}" style="height:${28+72*Math.min(1,Math.sqrt(i/(SEG*.55)))}%"></i>`).join('');
  segs=[...$('rev').children];segs.lit=0;
  $('scale').innerHTML=Array.from({length:Math.floor(S.rmax/1000)+1},(_,i)=>`<span>${i}</span>`).join('');
- for(const k of'abc')$(k+'L').textContent=M[S[k]].n+(k==='c'?'':' · '+M[S[k]].u);
+ for(const k of'abc')$(k+'L').textContent=M[S[k]].n+(k==='c'||!M[S[k]].u?'':' · '+M[S[k]].u);
  $('grid').innerHTML=S.tiles.map((t,i)=>{const m=M[t.m];return`<div class="tile s-${t.s} ${t.w?'w':''}" data-i="${i}">
  <div class="top"><small>${esc(m.n)}</small><small class="pk"></small></div>
  ${t.s==='dial'?'<svg viewBox="0 0 120 84"><path d="M17 76A48 48 0 1 1 103 76"/><path class="f" pathLength="100" stroke-dasharray="0 200" d="M17 76A48 48 0 1 1 103 76"/></svg>':''}
@@ -342,15 +355,15 @@ function build(){
 }
 const txt=(el,s)=>{if(el.textContent!==s)el.textContent=s};
 const fmt=(id,v)=>v==null?'–':v.toFixed(M[id].d||0).replace(/^-(0(\.0+)?)$/,'$1');
-function smooth(id){const v=get(id);if(v==null)return sm[id]=null;const s=sm[id];return sm[id]=s==null?v:Math.abs(v-s)<.002*M[id].max?v:s+(v-s)*.25}
+function smooth(id){const v=get(id);if(v==null)return sm[id]=null;if(id==='gear')return v;const s=sm[id];return sm[id]=s==null?v:Math.abs(v-s)<.002*M[id].max?v:s+(v-s)*.25}
 let last=0;
 function frame(ts){
  requestAnimationFrame(frame);if(ts-last<33||document.hidden)return;last=ts;
- txt($('yr'),String(new Date().getFullYear()));
  const seen={},val=id=>id in seen?seen[id]:seen[id]=smooth(id);
  const n=val('rpm')||0,lit=Math.round(Math.min(1,n/S.rmax)*SEG);
  if(lit!==segs.lit){segs.forEach((e,i)=>e.classList.toggle('l',i<lit));segs.lit=lit}
  $('rev').classList.toggle('shift',n>=S.red);$('rev').classList.toggle('old',age('rpm')>3000);
+ txt($('g'),fmt('gear',val('gear')));$('g').classList.toggle('old',age('gear')>3000);
  for(const k of'abc')txt($(k),fmt(S[k],val(S[k]))+(k==='c'&&val(S[k])!=null?' '+M[S[k]].u:'')),$(k).classList.toggle('old',age(S[k])>3000);
  const cm=M[S.c],top=S.c==='torque'?S.tq*1.05:S.c==='power'?S.kw*1.36*1.05:cm.max;
  $('cI').style.transform=`scaleX(${Math.max(0,Math.min(1,(val(S.c)||0)/top))})`;
@@ -358,7 +371,7 @@ function frame(ts){
  for(const x of tiles){
   const id=x.t.m,m=M[id],v=val(id),lo=x.t.min??m.min??0,hi=x.t.max??m.max,p=v==null?0:Math.max(0,Math.min(1,(v-lo)/(hi-lo||1))),wa=x.t.warn??m.warn;
   txt(x.num,fmt(id,v));x.num.classList.toggle('old',age(id)>3000);x.el.classList.toggle('dash',v==null);x.el.classList.toggle('hot',wa!=null&&v!=null&&v>=wa);
-  txt(x.pk,live&&state(id)<1?(state(id)?'Checking car…':'Not in this car'):peak[id]==null||['avg','used','dist'].includes(id)?'':'max '+fmt(id,peak[id]));
+  txt(x.pk,live&&state(id)<1?(state(id)?'Checking car…':'Not in this car'):peak[id]==null||['avg','used','dist','gear'].includes(id)?'':'max '+fmt(id,peak[id]));
   if(x.bar)x.bar.style.transform=`scaleX(${p})`;
   if(x.arc)x.arc.setAttribute('stroke-dasharray',p*100+' 200');
  }
@@ -380,7 +393,7 @@ setInterval(()=>{ // trip, peaks and graphs, four times a second
 /* ---------- Sheets ---------- */
 const D=$('dlg'),show=h=>{D.innerHTML=h;if(!D.open)D.showModal();D.scrollTop=0},shut=()=>D.close();
 D.addEventListener('click',e=>{if(e.target===D)shut()});
-const opts=sel=>Object.entries(M).map(([k,m])=>`<option value="${esc(k)}" ${k===sel?'selected':''}>${esc(m.n)} (${esc(m.u)})</option>`).join('');
+const opts=sel=>Object.entries(M).map(([k,m])=>`<option value="${esc(k)}" ${k===sel?'selected':''}>${esc(m.n)}${m.u?' ('+esc(m.u)+')':''}</option>`).join('');
 const numv=id=>{const v=$(id).value.trim().replace(',','.');return v===''||!Number.isFinite(+v)?undefined:+v};
 function tileSheet(i){
  const t=S.tiles[i],m=M[t.m],r=()=>{save();build();tileSheet(i)};
@@ -413,7 +426,7 @@ function setSheet(){
  show(`<h2>Setup</h2><div class="row"><button id="sd">${demo?'Stop demo':'Run demo'}</button><button id="sr">Reset trip and max</button></div>
  <h3>Colour</h3><div class="row sw">${['#ff2b1c','#ffd400','#ff7a00','#00c2b2','#2f8cff','#f6f5f2'].map(c=>`<button data-c="${c}" aria-label="Colour ${c}" class="${S.acc===c?'on':''}" style="background:${c}"></button>`).join('')}</div>
  <h3>Main display</h3><div class="f3"><label>Big number<select id="sa">${opts(S.a)}</select></label><label>Second number<select id="sb">${opts(S.b)}</select></label><label>Wide bar<select id="sc">${opts(S.c)}</select></label></div>
- <h3>Engine</h3><div class="f3">${[['tq','Max torque (Nm)'],['kw','Max power (kW)'],['red','Red zone from (rpm)'],['rmax','Rev counter max'],['fuelK','Fuel correction (×)']].map(([k,n])=>`<label>${n}<input id="s_${k}" inputmode="decimal" value="${S[k]}"></label>`).join('')}</div>
+ <h3>Engine</h3><div class="f3">${[['tq','Max torque (Nm)'],['kw','Max power (kW)'],['red','Red zone from (rpm)'],['rmax','Rev counter max'],['fuelK','Fuel correction (×)'],['g4','Rpm per km/h in 4th']].map(([k,n])=>`<label>${n}<input id="s_${k}" inputmode="decimal" value="${S[k]}"></label>`).join('')}</div>
  <p class="hint">Torque, power and fuel are estimates from engine load, unless the car sends them itself. To calibrate fuel: litres at the pump ÷ litres shown.</p>
  <h3>Custom sensor</h3><p class="hint">For Mercedes-only values the standard list lacks. Read requests only (01, 21, 22). A is the first data byte.</p>
  <div class="f3"><label>Name<input id="cn" placeholder="Gearbox oil"></label><label>Unit<input id="cu" placeholder="°C"></label><label>Request<input id="cc" placeholder="22F40C" autocapitalize="characters"></label><label>Address<input id="ch" value="7E0"></label><label>Formula<input id="cf" value="A-40" autocapitalize="characters"></label><label>Max<input id="cm" inputmode="decimal" value="150"></label></div>
@@ -426,7 +439,7 @@ function setSheet(){
  $('sr').onclick=()=>{trip={km:0,l:0};peak={};shut()};
  D.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{S.acc=b.dataset.c;save();build();D.querySelectorAll('[data-c]').forEach(z=>z.classList.toggle('on',z===b))});
  for(const k of'abc')$('s'+k).onchange=e=>{S[k]=e.target.value;save();build()};
- for(const k of['tq','kw','red','rmax','fuelK'])$('s_'+k).onchange=e=>{const v=numv('s_'+k);if(v>0&&(k!=='rmax'||v>=1000&&v<=12000))S[k]=v;e.target.value=S[k];save();build()};
+ for(const k of['tq','kw','red','rmax','fuelK','g4'])$('s_'+k).onchange=e=>{const v=numv('s_'+k);if(v>0&&(k!=='rmax'||v>=1000&&v<=12000))S[k]=v;e.target.value=S[k];save();build()};
  $('ca').onclick=()=>{const c={id:'c'+Date.now(),n:$('cn').value.trim(),u:$('cu').value.trim(),cmd:$('cc').value.replace(/\s/g,'').toUpperCase(),hdr:$('ch').value.trim().toUpperCase(),fx:$('cf').value.trim().toUpperCase(),max:numv('cm')||100};
   try{if(!c.n)throw Error('Give it a name');if(!/^(01[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4})$/.test(c.cmd))throw Error('Request must look like 0105, 2130 or 22F40C');if(!/^7[0-9A-F]{2}$/.test(c.hdr))throw Error('Address must look like 7E0');formula(c.fx)(1,1,1,1,1,1);
    S.custom.push(c);loadCustom();S.tiles.push({m:c.id,s:'bar'});save();build();setSheet()}catch(e){$('ce').textContent=e.message}};
