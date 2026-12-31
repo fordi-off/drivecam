@@ -173,7 +173,7 @@ const supported=id=>state(id)===1;
 /* ---------- ELM327 over Bluetooth LE ---------- */
 const U=x=>'0000'+x+'-0000-1000-8000-00805f9b34fb';
 const SVC=[U('fff0'),U('ffe0'),U('18f0'),'e7810a71-73ae-499d-8c15-faa9aef0c3f2','49535343-fe7d-4ae5-8fa9-9fafd205e455','6e400001-b5a3-f393-e0a9-e50e24dcca9e'];
-let dev,tx,rx,buf='',wait=null,live=false,run=0,hdr='7DF',mute=false,logs=[];
+let dev,tx,rx,buf='',wait=null,live=false,run=0,hdr='7DF',mute=false,plain=false,logs=[];
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const log=s=>{logs.push(s);if(logs.length>400)logs.splice(120,1);const l=$('log');if(l){l.value=logs.join('\n');l.scrollTop=l.scrollHeight}};
 function stat(t,s=''){$('stat').textContent=t;$('stat').dataset.s=s}
@@ -186,7 +186,7 @@ async function send(cmd,ms=2500){
  let timer;const p=new Promise((ok,no)=>{wait=ok;timer=setTimeout(()=>{wait=null;no(Error('timeout'))},ms)});p.catch(()=>{});
  try{
   for(let i=0;i<data.length;i+=20){const c=data.slice(i,i+20);
-   if(tx.properties.write&&tx.writeValueWithResponse)await tx.writeValueWithResponse(c);
+   if(tx.properties.write&&!plain&&tx.writeValueWithResponse)await tx.writeValueWithResponse(c);
    else if(tx.writeValueWithoutResponse)await tx.writeValueWithoutResponse(c);else await tx.writeValue(c)}
   const r=(await p).replace(/SEARCHING\.*/g,'').split(/[\r\n]+/).map(x=>x.trim()).filter(x=>x&&x!==cmd);
   if(!mute)log(cmd+'  →  '+r.join(' | '));return r;
@@ -216,7 +216,8 @@ async function openPort(){
    try{n.addEventListener('characteristicvaluechanged',onData);await n.startNotifications()}catch{n.removeEventListener('characteristicvaluechanged',onData);continue}
    for(const c of [...ws].sort((x,y)=>s.uuid.startsWith('0000fff0')?(y.uuid===n.uuid)-(x.uuid===n.uuid):(x.uuid===n.uuid)-(y.uuid===n.uuid))){
     tx=c;rx=n;log('Trying '+s.uuid.slice(0,8)+' / '+c.uuid.slice(0,8));
-    try{const r=await send('ATI',1800);if(r.length)return}catch{}
+    for(plain of c.properties.write&&c.properties.writeWithoutResponse?[false,true]:[false]) // some adapters, Carly included, are written to without confirmation
+     try{const r=await send('ATI',1800);if(r.length)return}catch{}
    }
    n.removeEventListener('characteristicvaluechanged',onData);try{await n.stopNotifications()}catch{}
   }
@@ -319,7 +320,7 @@ async function lost(){
 }
 async function retry(){const my=run;for(let i=0;i<8&&live&&my===run;i++){await sleep(2000);if(!live||my!==run)return;try{await openPort();await setup();stat('Live','ok');poll(my);return}catch(e){log('Retry: '+e.message)}}if(live&&my===run){stop();stat('Connection lost','err')}}
 function stop(){live=false;run++;clearInterval(demo);demo=null;V={};bad={};gear={v:0,t:0,next:0};mute=false;try{dev?.gatt.disconnect()}catch{}$('conB').textContent='Connect';stat('Not connected')}
-log('Dash v6');
+log('Dash v7');
 let lock;async function awake(){try{lock=await navigator.wakeLock?.request('screen')}catch{}}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(live||demo))awake()});
 
