@@ -178,8 +178,8 @@ function parse(lines,req){
  const want=(parseInt(req.slice(0,2),16)+64).toString(16).toUpperCase()+req.slice(2);
  let L=lines.map(x=>x.replace(/\s/g,'').toUpperCase());
  if(L.some(x=>/^[0-9A-F]:/.test(x)))L=[L.filter(x=>/^[0-9A-F]:/.test(x)).map(x=>x.slice(2)).join('')];
- const hit=L.filter(x=>x.startsWith(want)&&/^[0-9A-F]+$/.test(x));
- return hit.map(x=>(x.slice(want.length).match(/../g)||[]).map(h=>parseInt(h,16)));
+ const re=new RegExp('^(?:'+req+'1?)?(?:7E[89A-F][0-9A-F]{2})?'+want+'([0-9A-F]*)$'); // echo and CAN header are allowed
+ return L.map(x=>re.exec(x)?.[1]).filter(x=>x!=null).map(x=>(x.match(/../g)||[]).map(h=>parseInt(h,16)));
 }
 async function openPort(){
  const g=await dev.gatt.connect();let list=[];
@@ -201,11 +201,18 @@ async function openPort(){
 }
 async function setup(){
  try{await send('ATZ',4000)}catch{}
- for(const c of['ATE0','ATL0','ATS0','ATH0','ATAT1','ATSP0'])try{await send(c)}catch{}
- stat('Looking for the car…','busy');
+ await sleep(400);
+ for(const c of['ATE0','ATL0','ATS0','ATH0','ATAT1','ATSTFF'])try{await send(c)}catch{}
+ // 6 = ISO 15765-4 CAN 11 bit 500k, what this Mercedes speaks. Then the engine directly, then auto-detect.
  let ok=false;
- for(let i=0;i<3&&!ok;i++){try{ok=parse(await send('0100',15000),'0100').length>0}catch{}if(!ok)await sleep(600)}
- if(!ok)throw Error('Adapter OK, car silent. Is the ignition on?');
+ for(const [name,cmds] of[['CAN 500k',['ATSP6']],['engine directly',['ATSP6','ATSH7E0','ATCRA7E8']],['auto-detect',['ATAR','ATSH7DF','ATSP0']]]){
+  stat('Car: trying '+name+'…','busy');
+  for(const c of cmds)try{await send(c)}catch{}
+  for(let i=0;i<2&&!ok;i++){try{ok=parse(await send('0100',name==='auto-detect'?20000:6000),'0100').length>0}catch{if(!dev.gatt.connected)throw Error('The adapter dropped the connection')}if(!ok)await sleep(500)}
+  if(ok)break;
+ }
+ if(!ok){const e=Error('No answer from the car');e.car=1;throw e}
+ try{await send('ATST32')}catch{}
  hdr='';can11=false;quick='1';sup=null;bad={};
  try{const p=(await send('ATDPN')).join('');can11=/[68]$/.test(p)}catch{}
  if(can11){await header('7E0');let r=[];try{r=parse(await send('0100',4000),'0100')}catch{}
@@ -243,6 +250,8 @@ async function poll(my){
   let got=false;
   for(const id of seq){if(my!==run||!live)return;try{if(await ask(id))got=true}catch(e){if(!dev?.gatt.connected)return}}
   miss=got?0:miss+1;
+  if(miss===2&&quick){quick='';log('Short requests off')}
+  if(miss===4&&can11){can11=false;try{await send('ATAR');await send('ATSH7DF')}catch{}}
   if(got)stat('Live','ok');else if(miss>3){stat('No data. Is the ignition on?','err');await sleep(1000)}
  }
 }
@@ -258,7 +267,7 @@ async function connect(){
  dev.removeEventListener('gattserverdisconnected',lost);dev.addEventListener('gattserverdisconnected',lost);
  try{await begin()}catch(e){fail(e)}
 }
-function fail(e){if(!live)return;const d=dev;stop();stat(e.message,'err');log('Error: '+e.message)}
+function fail(e){if(!live)return;const d=dev;stop();stat(e.message,'err');log('Error: '+e.message);if(e.car)silent()}
 async function lost(){
  if(!live)return;const my=++run;stat('Reconnecting…','busy');log('Link lost');
  for(let i=0;i<8&&live&&my===run;i++){await sleep(1500);if(!live||my!==run)return;
@@ -266,6 +275,7 @@ async function lost(){
 }
 async function retry(){const my=run;for(let i=0;i<8&&live&&my===run;i++){await sleep(2000);if(!live||my!==run)return;try{await openPort();await setup();stat('Live','ok');poll(my);return}catch(e){log('Retry: '+e.message)}}if(live&&my===run){stop();stat('Connection lost','err')}}
 function stop(){live=false;run++;clearInterval(demo);demo=null;V={};sup=null;bad={};try{dev?.gatt.disconnect()}catch{}$('conB').textContent='Connect';stat('Not connected')}
+log('Dash v2');
 let lock;async function awake(){try{lock=await navigator.wakeLock?.request('screen')}catch{}}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(live||demo))awake()});
 
@@ -361,6 +371,11 @@ function addSheet(){
 function noBT(){
  show(`<h2>This browser has no Bluetooth</h2><p>Safari and Chrome on iPhone cannot reach Bluetooth from a web page. Install the free app <b>Bluefy</b> from the App Store and open this page's https address in it.</p><p class="hint">On Android, open the https address in Chrome.</p><div class="row"><button id="nd" class="go">Run demo</button><button id="nx">Close</button></div>`);
  $('nd').onclick=()=>{shut();startDemo()};$('nx').onclick=shut;
+}
+function silent(){
+ show(`<h2>The car did not answer</h2><p>The adapter works. Swipe away <b>Car Scanner</b> and any other OBD app completely, because two apps on one adapter disturb each other. Then unplug the adapter, plug it back in and try again.</p><p class="hint">Still failing? Copy this log and send it to Claude.</p><textarea id="log" readonly aria-label="Adapter log"></textarea><div class="row" style="margin-top:12px"><button id="lc">Copy log</button><button id="sx" class="go">Close</button></div>`);
+ $('log').value=logs.join('\n');$('sx').onclick=shut;
+ $('lc').onclick=async()=>{try{await navigator.clipboard.writeText(logs.join('\n'));$('lc').textContent='Copied'}catch{$('log').select()}};
 }
 function setSheet(){
  show(`<h2>Setup</h2><div class="row"><button id="sd">${demo?'Stop demo':'Run demo'}</button><button id="sr">Reset trip and max</button></div>
