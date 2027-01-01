@@ -252,7 +252,7 @@ const supported=id=>state(id)===1;
 /* ---------- ELM327 over Bluetooth LE ---------- */
 const U=x=>'0000'+x+'-0000-1000-8000-00805f9b34fb';
 const SVC=[U('fff0'),U('ffe0'),U('18f0'),'e7810a71-73ae-499d-8c15-faa9aef0c3f2','49535343-fe7d-4ae5-8fa9-9fafd205e455','6e400001-b5a3-f393-e0a9-e50e24dcca9e'];
-let dev,tx,rx,buf='',wait=null,live=false,run=0,hdr='7DF',mute=false,plain=false,ident='',logs=[];
+let dev,tx,rx,buf='',wait=null,live=false,run=0,hdr='7DF',mute=false,plain=false,ident='',logs=[],recent=[],openT=0,replugWait=false;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const log=s=>{logs.push(s);if(logs.length>400)logs.splice(120,1);const l=$('log');if(l){l.value=logs.join('\n');l.scrollTop=l.scrollHeight}};
 function stat(t,s=''){$('stat').textContent=t;$('stat').dataset.s=s}
@@ -261,6 +261,7 @@ function onData(e){
  if(buf.includes('>')&&wait){const r=buf.slice(0,buf.indexOf('>'));buf='';const f=wait;wait=null;f(r)}
 }
 async function send(cmd,ms=2500){
+ recent.push(cmd);if(recent.length>15)recent.shift();
  buf='';const data=new TextEncoder().encode(cmd+'\r');
  let timer;const p=new Promise((ok,no)=>{wait=ok;timer=setTimeout(()=>{wait=null;no(Error('timeout'))},ms)});p.catch(()=>{});
  try{
@@ -268,7 +269,10 @@ async function send(cmd,ms=2500){
    if(tx.properties.write&&!plain&&tx.writeValueWithResponse)await tx.writeValueWithResponse(c);
    else if(tx.writeValueWithoutResponse)await tx.writeValueWithoutResponse(c);else await tx.writeValue(c)}
   const r=(await p).replace(/SEARCHING\.*/g,'').split(/[\r\n]+/).map(x=>x.trim()).filter(x=>x&&x!==cmd);
-  if(!mute)log(cmd+'  →  '+r.join(' | '));return r;
+  if(!mute)log(cmd+'  →  '+r.join(' | '));
+  if(cmd!=='ATI'&&/health ?360/i.test(r.join(''))){ // the Carly has closed itself to us until it loses power
+   const e=Error('The Carly closed the connection');e.lock=1;mute=false;log('Carly closed '+Math.round((now()-openT)/1000)+' s after connecting. Last requests: '+recent.join(' '));throw e}
+  return r;
  }catch(e){wait=null;log(cmd+'  →  '+e.message);if(e.message==='timeout')await sleep(300);throw e}
  finally{clearTimeout(timer)}
 }
@@ -294,7 +298,7 @@ function long(lines,from){
 const hex=n=>n.toString(16).padStart(2,'0').toUpperCase();
 function setMask(b){if(b&&b[0]%32===0&&b.length>=5){const m=b.slice(1,5).map(hex).join('');if(b[0]===0&&m!==masks[0]){masks={0:m,32:null,64:null,96:null}}masks[b[0]]=m;log('Sensor list '+hex(b[0])+': '+m);return true}}
 async function openPort(){
- const g=await dev.gatt.connect();let list=[];
+ const g=await dev.gatt.connect();openT=now();recent=[];let list=[];
  for(const u of SVC)try{list.push(await g.getPrimaryService(u))}catch{}
  if(!list.length)throw Error('This Bluetooth device does not look like an ELM327 LE adapter');
  for(const s of list){
@@ -316,15 +320,15 @@ async function openPort(){
 // and wakes the CAN chip, so the request is repeated WITHOUT touching the settings in between.
 async function setup(){
  const ticket=run;let ok=false;mute=false;hdr='7DF';bad={};
- // Carly "Health" units: plain standard commands, no reset. If it only repeats its name, it is not open to other apps.
+ // Carly "Health" units: plain standard commands and no reset. They work after power-up, then may answer only "Health360" until replugged.
  if(/HEALTH/i.test(ident)){
-  stat('Trying the Carly…','busy');let refused=0;
-  for(const c of['ATE0','ATH1','ATS0','ATSP6','0100','0100','0100','0100']){
+  stat('Trying the Carly…','busy');
+  for(const c of['ATE0','ATH1','ATS0','ATSP6',...Array(12).fill('0100')]){
    if(!live||run!==ticket)throw Error('Stopped');
-   const a=await send(c,5000).catch(()=>[]);if(/health ?360/i.test(a.join('')))refused++;
+   const a=await send(c,5000).catch(e=>{if(e.lock||!dev.gatt.connected)throw e;return[]});
    if(c==='0100'&&setMask(parse(a,'0100')))return;
   }
-  if(refused>=4){const e=Error('This Carly refuses other apps');e.lock=1;throw e}
+  const e=Error('No answer from the car');e.car=1;throw e;
  }
  for(let n=0;n<5&&!ok;n++){
   stat(n?'Trying the car, round '+(n+1):'Trying the car…','busy');log('-- round '+(n+1));
@@ -403,7 +407,7 @@ async function poll(my){
    if(dry>=60){mute=false;log('60 empty in a row, restarting adapter');await setup();if(!alive())return;stat('Live','ok');picked=false;score=[];await use(0);dry=0;win=[]}
   }catch(e){
    mute=false;log("Problem: "+e.message);if(!alive()||!dev?.gatt.connected)return;
-   if(e.car||e.lock){fail(e);return}
+   if(e.lock){replug();return}if(e.car){fail(e);return}
    dry++;await sleep(100);
   }
  }
@@ -418,17 +422,30 @@ async function connect(){
  try{dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:SVC})}
  catch(e){if(e.name!=='NotFoundError')stat(e.message,'err');return}
  dev.removeEventListener('gattserverdisconnected',lost);dev.addEventListener('gattserverdisconnected',lost);
- try{await begin()}catch(e){fail(e)}
+ replugWait=false;try{await begin()}catch(e){e.lock?replug():fail(e)}
 }
-function fail(e){if(!live)return;const d=dev;stop();stat(e.message,'err');log('Error: '+e.message);if(e.lock)locked();else if(e.car)silent()}
-async function lost(){
- if(!live)return;const my=++run;stat('Reconnecting…','busy');log('Link lost');
- for(let i=0;i<8&&live&&my===run;i++){await sleep(1500);if(!live||my!==run)return;
-  try{await begin();return}catch(e){log('Retry: '+e.message);if(!live)return;if(run!==my){/* begin() took a new ticket */return retry(i)}}}
+function fail(e){if(!live)return;const d=dev;stop();stat(e.message,'err');log('Error: '+e.message);if(e.car)silent()}
+async function lost(){ // also how a replugged adapter comes back: same device, no new choosing
+ if(!live)return;const my=++run,tries=replugWait?200:15;let quietCar=0;stat('Reconnecting…','busy');log('Link lost');
+ for(let i=0;i<tries;i++){
+  await sleep(1500);if(!live||my!==run)return;
+  try{
+   await openPort();await setup();if(!live||my!==run)return;
+   replugWait=false;if(D.open&&$('rp'))shut();stat('Live','ok');sweep=now();awake();poll(my);return;
+  }catch(e){
+   if(!live||my!==run)return;if(i%10===0)log('Retry: '+e.message);
+   if(e.lock){replug();return}if(e.car&&++quietCar>=3){fail(e);return}
+  }
+ }
+ stop();stat('Connection lost','err');
 }
-async function retry(){const my=run;for(let i=0;i<8&&live&&my===run;i++){await sleep(2000);if(!live||my!==run)return;try{await openPort();await setup();stat('Live','ok');poll(my);return}catch(e){log('Retry: '+e.message)}}if(live&&my===run){stop();stat('Connection lost','err')}}
+function replug(){ // keep the link open: pulling the plug ends it, and lost() then reconnects by itself
+ run++;mute=false;replugWait=true;stat('Replug the Carly','err');log('Waiting for replug');
+ if(self.navOn?.()&&N.go||(get('speed')||0)>3)return; // no pop-up while driving
+ show(`<h2 id="rp">Unplug the Carly and plug it back in</h2><p>It has stopped answering the dash. Pull it out, wait 5 seconds and push it back in. The dash reconnects by itself, usually within half a minute.</p><p class="hint">Only do this while parked.</p><button id="sx" class="go" style="width:100%">OK</button>`);$('sx').onclick=shut;
+}
 function stop(){live=false;run++;clearInterval(demo);demo=null;V={};bad={};gear={v:0,t:0,next:0};box={ok:0,no:0,tries:0,part:0,t:0,n:0,key:''};mute=false;try{dev?.gatt.disconnect()}catch{}$('conB').textContent='Connect';stat('Not connected');drive(false)}
-log('Dash v11');
+log('Dash v12');
 let lock;async function awake(){try{lock=await navigator.wakeLock?.request('screen')}catch{}}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(live||demo))awake()});
 
@@ -554,9 +571,6 @@ function noBT(){
  show(`<h2>This browser has no Bluetooth</h2><p>Safari and Chrome on iPhone cannot reach Bluetooth from a web page. Install the free app <b>Bluefy</b> from the App Store and open this page's https address in it.</p><p class="hint">On Android, open the https address in Chrome.</p><div class="row"><button id="nd" class="go">Run demo</button><button id="nx">Close</button></div>`);
  $('nd').onclick=()=>{shut();startDemo()};$('nx').onclick=shut;
 }
-function locked(){
- show(`<h2>This Carly refuses other apps</h2><p>The phone reaches it, but it answers every command with "Health360" instead of passing it to the car. The car and this page are fine.</p><p class="hint">Plug in your other adapter to use the dash.</p><button id="sx" class="go" style="width:100%">Close</button>`);$('sx').onclick=shut;
-}
 function silent(){
  show(`<h2>The car did not answer</h2><p>The phone reaches the adapter, but the adapter cannot reach the car. Start the engine, push the adapter firmly in, close other OBD apps and try again.</p><p class="hint">Still failing? Copy this log and send it to Claude.</p><textarea id="log" readonly aria-label="Adapter log"></textarea><div class="row" style="margin-top:12px"><button id="lc">Copy log</button><button id="sx" class="go">Close</button></div>`);
  $('log').value=logs.join('\n');$('sx').onclick=shut;
@@ -601,6 +615,6 @@ $('grid').addEventListener('click',e=>{const t=e.target.closest('.tile');if(edit
 try{loadCustom()}catch{S.custom=[];loadCustom()}
 build();sweep=now();requestAnimationFrame(frame);
 </script>
-<script src="nav.js?v=11"></script>
+<script src="nav.js?v=12"></script>
 </body>
 </html>
