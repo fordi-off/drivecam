@@ -71,7 +71,25 @@ input,select,textarea{width:100%;min-height:44px;margin-top:4px;background:#0c0c
 .sw button{flex:none;width:44px;padding:0;border:3px solid transparent}.sw button.on{border-color:var(--ink)}
 .hint{color:var(--dim);font-size:14px;margin:6px 0}
 #log{height:180px;font:12px/1.4 ui-monospace,Menlo,monospace;white-space:pre}
-@media(orientation:landscape){#app{grid-template:"top top" auto "dial grid" minmax(0,1fr) "bar dots" auto "bar ctl" auto/minmax(0,.9fr) minmax(0,1fr);column-gap:14px}.drive #barbox{margin-top:-7px}#dots{align-self:center}}
+#nav{grid-row:dial-start/dots-end;grid-column:1/-1;position:relative;display:flex;flex-direction:column;border-radius:6px;overflow:hidden;background:#0c0c0d;z-index:2}#nav[hidden],#nav [hidden]{display:none}
+.nav #grid,.nav #dots,.nav #dial,.nav #barbox{visibility:hidden}.nav #editB{display:none}
+#mapw{flex:1;min-height:0;position:relative}#mapc{position:absolute;inset:0;font:inherit}#cred{position:absolute;left:6px;bottom:4px;font-size:11px;color:#a09f9b}#cred a{color:inherit;text-decoration:none}
+#turn{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:12px;padding:9px 12px;background:#0c0c0dee;border-bottom:3px solid var(--acc)}
+#turn.near{background:var(--acc);color:var(--on,#fff)}
+#turn svg{display:block;fill:none;stroke:currentColor;stroke-width:5.500;stroke-linejoin:round;stroke-linecap:round}#turn svg text{fill:currentColor;stroke:none;font-size:17px;font-weight:800;text-anchor:middle}
+#tI svg{width:62px;height:62px}#tT{flex:1}#tD{display:block;font-size:42px}#tS{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:19px;font-weight:700;line-height:1.15;margin-top:5px}
+#tN{display:flex;flex-direction:column;align-items:center;font-size:14px}#tN svg{width:30px;height:30px}
+#nM{position:absolute;left:50%;transform:translateX(-50%);bottom:96px;max-width:86%;background:#0c0c0dee;padding:8px 14px;border-radius:5px;font-weight:600;text-align:center}
+#nbt{position:absolute;right:10px;bottom:98px;display:flex;flex-direction:column;gap:8px}#nbt button{width:54px;height:54px;padding:0;background:#1d1d21}#nbt svg{width:26px;height:26px;display:block;margin:auto;fill:none;stroke:var(--ink);stroke-width:2.400;stroke-linejoin:round;stroke-linecap:round}
+#navb{flex:none;display:flex;align-items:center;gap:12px;padding:8px 4px 14px;position:relative;background:#0c0c0d;min-height:82px}
+#navb small{display:block;color:var(--dim);font-size:14px;font-weight:600;white-space:nowrap;margin-top:3px}
+#nV{font-size:54px}.sp{display:flex;align-items:baseline;gap:5px;min-width:104px}#nG{font-size:54px;color:var(--ink);min-width:32px;display:block;text-align:center}.ms{flex:1;text-align:right}#nE{font-size:31px;white-space:nowrap}#navb button{min-height:54px;min-width:70px}
+#navb.plan .sp,#navb.plan .ge{display:none}#navb.plan .ms{text-align:left;padding-left:6px}
+#navb .bar{position:absolute;left:4px;right:4px;bottom:2px}#navb .bar i{background:var(--ink)}
+.puck{width:44px;height:44px}.puck svg{width:100%;height:100%}.puck path{fill:var(--ink);stroke:#0c0c0d;stroke-width:2.500;stroke-linejoin:round}
+.hit{display:block;width:100%;text-align:left;margin-top:6px;padding:9px 14px}.hit b,.hit small{display:block}.hit small{color:var(--dim);font-size:14px;font-weight:500}
+@media(orientation:landscape){.nav #dial,.nav #barbox{visibility:visible}#nav{grid-row:grid-start/dots-end;grid-column:grid-start/grid-end}#navb .sp,#navb .ge,#navb .bar{display:none}#navb{min-height:0;padding:5px 4px}#navb.none{display:none}.ms{display:flex;align-items:baseline;gap:12px;text-align:left}#navb button{min-height:44px}#nbt,#nM{bottom:64px}#tI svg{width:50px;height:50px}#tD{font-size:33px}#tS{font-size:17px;-webkit-line-clamp:1}
+#app{grid-template:"top top" auto "dial grid" minmax(0,1fr) "bar dots" auto "bar ctl" auto/minmax(0,.9fr) minmax(0,1fr);column-gap:14px}.drive #barbox{margin-top:-7px}#dots{align-self:center}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -88,7 +106,12 @@ input,select,textarea{width:100%;min-height:44px;margin-top:4px;background:#0c0c
 </svg>
 <div id="barbox"><p><small id="cL"></small><b id="c" class="num">–</b></p><div class="bar"><i id="cI"></i><u id="cP"></u></div></div>
 <main id="grid"></main><div id="dots" aria-hidden="true"></div>
-<div id="ctl"><button id="editB">Edit</button><button id="setB">Setup</button><button id="fulB">Full</button><button id="conB" class="go">Connect</button></div>
+<section id="nav" hidden aria-label="Navigation"><div id="mapw"><div id="mapc"></div><small id="cred"><a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © <a href="https://openmaptiles.org" target="_blank" rel="noopener">OpenMapTiles</a>, data <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></small></div>
+<div id="turn" hidden><div id="tI"></div><div id="tT"><b id="tD" class="num"></b><span id="tS"></span></div><div id="tN"></div></div>
+<div id="nM" role="status" hidden></div>
+<div id="nbt"><button id="nRe" hidden aria-label="Back to my position"><svg viewBox="0 0 24 24"><path d="M12 3L19 20L12 16L5 20Z"/></svg></button><button id="nFind" aria-label="Search"><svg viewBox="0 0 24 24"><path d="M10.500 4a6.500 6.500 0 1 0 0 13a6.500 6.500 0 0 0 0-13M15.500 15.500L21 21"/></svg></button></div>
+<div id="navb" class="none"><div class="sp"><b id="nV" class="num">0</b><small>km/h</small></div><div class="ge"><b id="nG" class="num">–</b></div><div class="ms"><b id="nE" class="num"></b><small id="nL"></small></div><button id="nGo" class="go" hidden>Start</button><button id="nEnd" hidden>End</button><div class="bar"><i id="nR"></i></div></div></section>
+<div id="ctl"><button id="editB">Edit</button><button id="setB">Setup</button><button id="mapB">Map</button><button id="fulB">Full</button><button id="conB" class="go">Connect</button></div>
 </div>
 <dialog id="dlg"></dialog>
 
@@ -405,7 +428,7 @@ async function lost(){
 }
 async function retry(){const my=run;for(let i=0;i<8&&live&&my===run;i++){await sleep(2000);if(!live||my!==run)return;try{await openPort();await setup();stat('Live','ok');poll(my);return}catch(e){log('Retry: '+e.message)}}if(live&&my===run){stop();stat('Connection lost','err')}}
 function stop(){live=false;run++;clearInterval(demo);demo=null;V={};bad={};gear={v:0,t:0,next:0};box={ok:0,no:0,tries:0,part:0,t:0,n:0,key:''};mute=false;try{dev?.gatt.disconnect()}catch{}$('conB').textContent='Connect';stat('Not connected');drive(false)}
-log('Dash v10');
+log('Dash v11');
 let lock;async function awake(){try{lock=await navigator.wakeLock?.request('screen')}catch{}}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(live||demo))awake()});
 
@@ -423,7 +446,7 @@ function startDemo(){
 
 /* ---------- Drawing ---------- */
 const SEG=61,NS='http://www.w3.org/2000/svg';let segs=[],nums=[],tiles=[],editing=false,sm={},hist={},pages=[],cur=0,sweep=-1e9,lit=-1,coldMark=null;
-const shown=()=>(pages[cur]||[]).map(i=>S.tiles[i]?.m).filter(Boolean);
+const shown=()=>self.navSmall?.()?[]:(pages[cur]||[]).map(i=>S.tiles[i]?.m).filter(Boolean);
 const pol=(r,d)=>{const a=d*Math.PI/180;return(150+r*Math.cos(a)).toFixed(1)+' '+(146+r*Math.sin(a)).toFixed(1)};
 const ang=n=>150+240*Math.min(1,n/S.rmax),arc=(r,a,b)=>`M${pol(r,a)}A${r} ${r} 0 ${b-a>180?1:0} 1 ${pol(r,b)}`;
 function build(){
@@ -434,7 +457,7 @@ function build(){
  $('tk').innerHTML=Array.from({length:SEG},(_,i)=>{const n=i/(SEG-1)*S.rmax,d=ang(n),big=i%((SEG-1)/(S.rmax/1000))<.01,[x1,y1]=pol(139,d).split(' '),[x2,y2]=pol(big?109:117,d-2).split(' ');return`<line class="${n>=S.red?'r':''}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`}).join('');
  segs=[...$('tk').children];lit=-1;coldMark=null;
  for(const k of'abcd'){const m=M[S[k]];$(k+'L').textContent=k==='a'?m.u||m.n:m.n+(k==='c'||!m.u?'':' · '+m.u)}
- layout();
+ layout();self.navColor?.();
 }
 function layout(){ // share the gauges out over pages that exactly fill the space
  const G=$('grid'),land=innerWidth>innerHeight,C=land&&innerWidth>700?3:2,avail=G.clientHeight-(document.body.classList.contains('drive')?50:0),R=Math.max(1,Math.min(land?3:4,Math.floor((avail+6)/80))),cap=C*R;
@@ -477,6 +500,7 @@ function frame(ts){
  const cm=M[S.c],top=S.c==='torque'?S.tq*1.05:S.c==='power'?S.kw*1.36*1.05:cm.max;
  $('cI').style.transform=`scaleX(${Math.max(0,Math.min(1,(val(S.c)||0)/top))})`;
  $('cP').style.left=`calc(${Math.min(1,(peak[S.c]||0)/top)*100}% - 3px)`;
+ self.navFrame?.();
  for(const x of tiles){if(Math.abs(x.page-cur)>1)continue;
   const id=x.t.m,m=M[id],v=val(id),lo=x.t.min??m.min??0,hi=x.t.max??m.max,p=v==null?0:Math.max(0,Math.min(1,(v-lo)/(hi-lo||1))),wa=x.t.warn??m.warn;
   txt(x.num,fmt(id,v));x.num.classList.toggle('old',age(id)>3000);x.el.classList.toggle('dash',v==null);x.el.classList.toggle('hot',wa!=null&&v!=null&&v>=wa);
@@ -500,7 +524,7 @@ setInterval(()=>{ // trip, peaks and graphs, four times a second
  for(const id of new Set([S.a,S.b,S.c,S.d,...S.tiles.map(x=>x.m)])){const v=get(id);if(v!=null&&!(peak[id]>=v))peak[id]=v}
  for(const id of new Set(tiles.filter(x=>x.cv).map(x=>x.t.m))){const a=hist[id]||=[];a.push(get(id));if(a.length>120)a.shift()}
  for(const x of tiles)if(x.cv&&Math.abs(x.page-cur)<2)graph(x);
- if(!idleAt)idleAt=t;if(!editing&&!D.open&&t-idleAt>6000&&(demo||$('stat').dataset.s==='ok'))drive(true);
+ if(!idleAt)idleAt=t;if(!editing&&!D.open&&t-idleAt>6000&&(demo||$('stat').dataset.s==='ok'||self.navOn?.()&&N.go))drive(true);
 },250);
 
 /* ---------- Sheets ---------- */
@@ -569,7 +593,7 @@ async function full(){
  const e=document.documentElement,d=document,isOn=d.fullscreenElement||d.webkitFullscreenElement;
  try{if(isOn)await(d.exitFullscreen||d.webkitExitFullscreen).call(d);else{const f=e.requestFullscreen||e.webkitRequestFullscreen;if(f)await f.call(e);drive(true)}}catch{drive(true)}
 }
-$('app').addEventListener('click',e=>{idleAt=now();if(!editing&&!e.target.closest('button'))drive(!document.body.classList.contains('drive'))});
+$('app').addEventListener('click',e=>{idleAt=now();if(!editing&&!e.target.closest('button,a'))drive(!document.body.classList.contains('drive'))});
 $('fulB').onclick=full;
 $('conB').onclick=connect;$('setB').onclick=setSheet;
 $('editB').onclick=()=>{editing=!editing;document.body.classList.toggle('edit',editing);$('editB').textContent=editing?'Done':'Edit';$('editB').classList.toggle('on',editing);layout()};
@@ -577,5 +601,6 @@ $('grid').addEventListener('click',e=>{const t=e.target.closest('.tile');if(edit
 try{loadCustom()}catch{S.custom=[];loadCustom()}
 build();sweep=now();requestAnimationFrame(frame);
 </script>
+<script src="nav.js?v=11"></script>
 </body>
 </html>
